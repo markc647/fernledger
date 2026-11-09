@@ -73,6 +73,12 @@ describe('parseBankCsv with an ASB export', () => {
     expect(parseBankCsv(crlf)).toEqual(parseBankCsv(savings))
   })
 
+  it('reads an export with no Avail Bal line the same, naming the moved Ledger Balance line if it is damaged', () => {
+    const noAvail = savings.split('\n').filter((_, i) => i !== 4).join('\n')
+    expect(parseBankCsv(noAvail)).toEqual(parseBankCsv(savings))
+    expect(() => parseBankCsv(noAvail.replace('as of 20261002', 'as of soon'))).toThrow('Line 5: Expected "Ledger Balance')
+  })
+
   it('reports malformed rows by line number and field name, without echoing their values', () => {
     const { rows, errors } = parseBankCsv(malformed)
     expect(rows.map((r) => r.uniqueId)).toEqual(['2019100401', '2019100501'])

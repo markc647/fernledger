@@ -3,8 +3,8 @@ import { splitFields, splitLines } from './read'
 import { BankCsvError, type BankCsvAdapter, type BankCsvResult, type BankCsvRow, type BankCsvRowError } from './types'
 
 const COLUMN_HEADER = 'Date,Unique Id,Tran Type,Cheque Number,Payee,Memo,Amount'
-/** The column header sits on this (1-based) line; both `detect` and `parse` rely on it. */
-const COLUMN_HEADER_LINE = 7
+/** The 1-based line of the column header: line 6 when ASB leaves out the Avail Bal line, otherwise 7. The Ledger Balance is on the line before it. */
+const columnHeaderLine = (lines: string[]) => (lines[5]?.trim() === COLUMN_HEADER ? 6 : 7)
 const ACCOUNT_LINE_NUMBER = 2
 
 const ACCOUNT_LINE = /^Bank (\d{2}); Branch (\d{4}); Account (\d{7})-(\d{2,3})(?:\s|$)/
@@ -62,17 +62,18 @@ function parse(text: string): BankCsvResult {
   const from = headerDate(2, 'From date')
   const to = headerDate(3, 'To date')
 
-  const balance = BALANCE_LINE.exec(lines[5] ?? '')
+  const headerLine = columnHeaderLine(lines)
+  const balance = BALANCE_LINE.exec(lines[headerLine - 2] ?? '')
   const balanceDate = balance && parseDate(balance[2]!)
-  if (!balance || !balanceDate) throw new BankCsvError('Expected "Ledger Balance : N.NN as of YYYYMMDD"', 6)
+  if (!balance || !balanceDate) throw new BankCsvError('Expected "Ledger Balance : N.NN as of YYYYMMDD"', headerLine - 1)
 
-  if (lines[COLUMN_HEADER_LINE - 1]?.trim() !== COLUMN_HEADER) {
-    throw new BankCsvError(`Expected the column header "${COLUMN_HEADER}"`, COLUMN_HEADER_LINE)
+  if (lines[headerLine - 1]?.trim() !== COLUMN_HEADER) {
+    throw new BankCsvError(`Expected the column header "${COLUMN_HEADER}"`, headerLine)
   }
 
   const rows: BankCsvRow[] = []
   const errors: BankCsvRowError[] = []
-  for (let i = COLUMN_HEADER_LINE; i < lines.length; i++) {
+  for (let i = headerLine; i < lines.length; i++) {
     const line = lines[i]!
     if (line.trim() === '') continue
     const fields = splitFields(line)
@@ -98,7 +99,7 @@ export const asbAdapter: BankCsvAdapter = {
   detect: (text) => {
     const lines = splitLines(text)
     return (
-      ACCOUNT_LINE.test(lines[ACCOUNT_LINE_NUMBER - 1] ?? '') && lines[COLUMN_HEADER_LINE - 1]?.trim() === COLUMN_HEADER
+      ACCOUNT_LINE.test(lines[ACCOUNT_LINE_NUMBER - 1] ?? '') && lines[columnHeaderLine(lines) - 1]?.trim() === COLUMN_HEADER
     )
   },
   parse,
