@@ -2,6 +2,7 @@ import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 import { env, exports } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import worker from './index'
+import { nzDate } from './nz-time'
 
 // Seam 1: "Run a Sync now" (POST /api/sync/runs) through the real request path, with Akahu faked at `fetch`.
 //
@@ -13,6 +14,10 @@ import worker from './index'
 const SECRETS = { AKAHU_APP_TOKEN: 'app_token_SECRET_VALUE_1', AKAHU_USER_TOKEN: 'user_token_SECRET_VALUE_2' }
 const LINKED = 'acc_linked000000000000001'
 const origin = 'http://localhost:5173'
+// Relative to today: a fixed date passes out of one run's window (worker/sync.ts: MAX_WINDOW_DAYS) and the run reads as catching up.
+const DAY = 86_400_000
+const CUTOVER = nzDate(new Date(Date.now() - 14 * DAY))
+const TRANSACTION_AT = new Date(Date.now() - 7 * DAY)
 
 let calls: string[] = []
 let logged: string[] = []
@@ -32,8 +37,8 @@ const stubAkahu = (respond: (url: string) => Response) =>
 const transaction = (id: string) => ({
   _id: id,
   _account: LINKED,
-  date: '2026-10-15T00:00:00.000Z',
-  created_at: '2026-10-15T20:05:00.000Z',
+  date: TRANSACTION_AT.toISOString(),
+  created_at: new Date(TRANSACTION_AT.getTime() + 20 * 3_600_000).toISOString(),
   description: 'COUNTDOWN ORMISTON',
   amount: -42.5,
   type: 'EFTPOS',
@@ -61,7 +66,7 @@ beforeEach(async () => {
   for (const level of ['log', 'info', 'warn', 'error'] as const) vi.spyOn(console, level).mockImplementation((...args) => void logged.push(args.map(String).join(' ')))
   await env.DB.prepare('DELETE FROM transactions').run()
   await env.DB.prepare('DELETE FROM accounts').run()
-  const { meta } = await env.DB.prepare("INSERT INTO accounts (account_number, name, akahu_account_id, cutover_date) VALUES ('99-9999-9999999-01', 'Everyday', ?, '2026-10-01')").bind(LINKED).run()
+  const { meta } = await env.DB.prepare("INSERT INTO accounts (account_number, name, akahu_account_id, cutover_date) VALUES ('99-9999-9999999-01', 'Everyday', ?, ?)").bind(LINKED, CUTOVER).run()
   accountId = meta.last_row_id
 })
 afterEach(() => {
@@ -84,8 +89,8 @@ describe('POST /api/sync/runs', () => {
   it('syncs four linked Accounts in one request', async () => {
     stubAkahu((url) => asJson({ items: [{ ...transaction(`trans_${new URL(url).pathname.split('/')[3]}`), _account: new URL(url).pathname.split('/')[3] }], cursor: { next: null } }))
     for (let i = 0; i < 3; i++) {
-      await env.DB.prepare("INSERT INTO accounts (account_number, name, akahu_account_id, cutover_date) VALUES (?, ?, ?, '2026-10-01')")
-        .bind(`99-9999-9999999-1${i}`, `Spare ${i}`, `acc_spare00000000000000${i}`)
+      await env.DB.prepare("INSERT INTO accounts (account_number, name, akahu_account_id, cutover_date) VALUES (?, ?, ?, ?)")
+        .bind(`99-9999-9999999-1${i}`, `Spare ${i}`, `acc_spare00000000000000${i}`, CUTOVER)
         .run()
     }
 
