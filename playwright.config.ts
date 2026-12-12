@@ -40,7 +40,8 @@ export default defineConfig({
   webServer: {
     // The production build, served by the Worker runtime with the real headers (public/_headers and worker/security-headers.ts).
     // E2E_SKIP_BUILD serves the build already in dist/: scripts/e2e-shards.mjs builds once for all its parts, which would overwrite each other's.
-    command: `node scripts/e2e-prepare.mjs && ${process.env.E2E_SKIP_BUILD ? '' : 'npm run build && '}npx vite preview --port ${port} --strictPort`,
+    // Vite refuses a second preview of one project unless told --bypass-lock; those parts only read dist/, each on its own port and database.
+    command: `node scripts/e2e-prepare.mjs && ${process.env.E2E_SKIP_BUILD ? '' : 'npm run build && '}npx vite preview --port ${port} --strictPort${process.env.E2E_SKIP_BUILD ? ' --bypass-lock' : ''}`,
     timeout: 180_000,
     url: baseURL,
     reuseExistingServer: !process.env.CI,
