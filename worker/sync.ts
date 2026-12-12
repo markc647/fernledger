@@ -393,8 +393,9 @@ export function windowEnd(from: string, now: Date): Date {
  * - no-budget: the run's share of the database ran out before reaching it; it is first in the next run.
  * - catching-up: it finished as much of its window as one run asks for (MAX_WINDOW_DAYS) and is not up to now yet; the next run carries on.
  * - link-broken: Akahu answered the account list without naming it, so nothing it says about the Account can be trusted.
+ * - not-read: Akahu lists it but has not read its Transactions from the bank yet, so an empty answer says nothing about them.
  */
-export type SyncFailure = AkahuFailure | 'no-window' | 'no-budget' | 'link-broken' | 'catching-up'
+export type SyncFailure = AkahuFailure | 'no-window' | 'no-budget' | 'link-broken' | 'not-read' | 'catching-up'
 
 export type AccountOutcome = { accountId: number; written: number; removed: number; complete: boolean; failure?: SyncFailure }
 
@@ -530,16 +531,25 @@ export async function syncAll(env: Env, now: Date): Promise<SyncOutcome> {
     }
     const { transactions, complete } = answer.value
     queriesLeft -= QUERIES_PER_ACCOUNT
+    // Akahu says when it last read each part of the Account, and leaves out a part it has never read. Without a time for the Transactions, an
+    // empty answer means "not read yet", not "none": taken as a finished window it would withdraw every Synced Transaction in it and move
+    // the last-success mark past days that are then never asked for. An answer with no `refreshed` at all says nothing either way.
+    const notRead = transactions.length === 0 && akahuAccount?.refreshed !== undefined && akahuAccount.refreshed.transactions === undefined
+    if (notRead) {
+      logEvent('sync.account.not-read', { id: account.id })
+      // Inside the Account's share: a Sync that did not finish withdraws nothing, sets no mark and records no balance.
+      await env.DB.prepare(MARK_FAILURE).bind(account.id, 'not-read').run()
+    }
     // Only what Akahu said in this run: a balance stored by an earlier run is not new, and the Account may not have been listed.
     // And only once the window reached now: Akahu's balance is today's, and an Account still catching up has not the Transactions to explain it.
-    const decision = details === null ? { skipped: 'no-balance' as const } : syncBalance(details, complete && caughtUp)  // details are null when the Link is broken, so no balance is recorded either
+    const decision = details === null ? { skipped: 'no-balance' as const } : syncBalance(details, complete && caughtUp && !notRead)  // details are null when the Link is broken, so no balance is recorded either
     if ('skipped' in decision) logEvent(BALANCE_SKIPPED_EVENT[decision.skipped], { id: account.id })
     const balance = 'balance' in decision ? decision.balance : null
     // An Account whose Link is broken is never a Sync that finished, whatever Akahu answered for its Transactions (spec 32).
     // Akahu answering the account list without naming it, and then answering an empty page for it, is not evidence that the
     // Account's Transactions are gone: taken as a finished window, that page would withdraw every Synced Transaction in it. So
     // nothing is withdrawn, the last-success mark stays where it was, and the run is not a success.
-    const finished = complete && !linkBroken
+    const finished = complete && !linkBroken && !notRead
     const { written, removed } = await writeAccount(env.DB, account, transactions.map(toRow), {
       syncedAt: finished ? until : null,
       from: finished ? window.date : null,
@@ -548,7 +558,7 @@ export async function syncAll(env: Env, now: Date): Promise<SyncOutcome> {
     logEvent(!finished ? 'sync.account.partial' : caughtUp ? 'sync.account.done' : 'sync.account.catching-up', { id: account.id, count: written })
     if (removed > 0) logEvent('sync.account.withdrawn', { id: account.id, count: removed })
     // An Account still catching up finished what it asked for, but is not up to date, so the run is not a success.
-    const failure = linkBroken ? 'link-broken' as const : finished && !caughtUp ? 'catching-up' as const : undefined
+    const failure = linkBroken ? 'link-broken' as const : notRead ? 'not-read' as const : finished && !caughtUp ? 'catching-up' as const : undefined
     outcomes.push({ accountId: account.id, written, removed, complete: finished && caughtUp, ...(failure === undefined ? {} : { failure }) })
   }
 
