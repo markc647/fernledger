@@ -28,6 +28,10 @@ Date,Unique Id,Tran Type,Cheque Number,Payee,Memo,Amount
 | 7 | Column header | Format detection |
 | 8 | Blank | |
 
+ASB leaves out the Available balance line from some exports, so the lines after it each move up by one. The one seen had a To date before the day it was exported, while exports running to the export day had the line, so the To date is the likely cause.
+
+ASB's other CSV option adds a `Balance` column, writes dates as `M/D/YY`, and has Opening and Closing Balance rows. No adapter parses it.
+
 ## Rows
 - `Date` is `YYYY/MM/DD`. There's no time of day, so a Bank Time is never set from this file.
 - `Unique Id` is the date plus a 2-digit daily sequence. It's unique within an Account, and Import uses it to recognise rows already held and to carry Overrides, Notes and Not a Transfer marks over when imported history is replaced. A day the bank numbers differently in a later export can match a different Transaction, so the Import counts the carried Overrides and Notes that went to a Transaction with a different amount ([README](../../README.md#how-it-works)).
