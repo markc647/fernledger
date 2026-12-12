@@ -422,7 +422,7 @@ describe('the daily Sync', () => {
 
   it('never removes a Synced Transaction from before the window', async () => {
     // Dated before the Cutover Date of 2026-10-01, so outside what Akahu was asked about.
-    await env.DB.prepare("INSERT INTO transactions (account_id, date, amount_cents, description, source, akahu_id) VALUES (?, '2026-08-01', -100, 'EXAMPLE OLD SYNC', 'sync', 'trans_0000000000000000008')").bind(accountId).run()
+    await env.DB.prepare("INSERT INTO transactions (account_id, date, amount_cents, description, source, akahu_id, akahu_account_id) VALUES (?, '2026-08-01', -100, 'EXAMPLE OLD SYNC', 'sync', 'trans_0000000000000000008', ?)").bind(accountId, LINKED).run()
     stubAkahu(() => onePage([]))
     await runSync()
 
@@ -1160,10 +1160,10 @@ describe('pending money, a broken Link and why a Sync failed', () => {
 describe('a broken Account Link is never a finished Sync', () => {
   const synced = async (id: number, akahuId: string, date = '2026-10-15') =>
     env.DB.prepare(
-      `INSERT INTO transactions (account_id, date, amount_cents, description, source, akahu_id)
-       VALUES (?1, ?2, -4250, 'COUNTDOWN ORMISTON', 'sync', ?3)`,
+      `INSERT INTO transactions (account_id, date, amount_cents, description, source, akahu_id, akahu_account_id)
+       VALUES (?1, ?2, -4250, 'COUNTDOWN ORMISTON', 'sync', ?3, ?4)`,
     )
-      .bind(id, date, akahuId)
+      .bind(id, date, akahuId, LINKED)
       .run()
 
   const failureOf = async (id: number) =>
@@ -1299,6 +1299,105 @@ describe('an Account whose Transactions Akahu has not read yet', () => {
     stubAkahu(() => onePage([]))
 
     expect((await runSyncOutcome()).accounts[0]).toMatchObject({ written: 0, complete: true })
+  })
+})
+
+// README: "Transactions are never deleted because a bank link changed". An Account linked again to an Akahu account that holds only a few
+// days of history still has the old link's Transactions in the re-check window, and the new link not returning them says nothing about them.
+describe('an Account linked again to an Akahu account with a short history', () => {
+  const day = (n: number) => `2026-10-${String(n).padStart(2, '0')}`
+  /** Akahu's Transactions for one link, one a day: each link gives the same money an ID of its own. Midnight UTC is the same NZ day. */
+  const history = (link: string, from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, i) => transaction({ _id: `trans_${link}_${day(from + i)}`, _account: link, date: `${day(from + i)}T00:00:00.000Z`, amount: -(from + i) }))
+  const sync = (at: string) => syncAll({ ...env, AKAHU_APP_TOKEN: APP_TOKEN, AKAHU_USER_TOKEN: USER_TOKEN } as never, new Date(at))
+  const relink = (to: string) => env.DB.prepare('UPDATE accounts SET akahu_account_id = ? WHERE id = ?').bind(to, accountId).run()
+  const ids = async () => (await env.DB.prepare('SELECT akahu_id FROM transactions ORDER BY date, akahu_id').all<{ akahu_id: string }>()).results.map((row) => row.akahu_id)
+  const idsOf = (link: string, from: number, to: number) => history(link, from, to).map((row) => row._id)
+
+  // The old link's fourteen days, 7 to 20 October, then a new link whose history starts on the 16th.
+  beforeEach(async () => {
+    stubAkahu(() => onePage(history(LINKED, 7, 20)))
+    await sync('2026-10-20T05:00:00Z')
+    await relink(OTHER)
+  })
+
+  it('keeps what the old link brought in from before the new one starts, and holds the days both have once', async () => {
+    stubAkahu(() => onePage(history(OTHER, 16, 20)))
+    expect((await sync('2026-10-20T18:00:00Z')).accounts[0]).toMatchObject({ complete: true, removed: 5 })
+
+    expect(await ids()).toEqual([...idsOf(LINKED, 7, 15), ...idsOf(OTHER, 16, 20)])
+  })
+
+  it('still keeps them at the next day’s Sync, whose window reaches back past the new link too', async () => {
+    stubAkahu(() => onePage(history(OTHER, 16, 20)))
+    await sync('2026-10-20T18:00:00Z')
+    stubAkahu(() => onePage(history(OTHER, 16, 21)))
+    expect((await sync('2026-10-21T18:00:00Z')).accounts[0]).toMatchObject({ complete: true, removed: 0 })
+
+    expect(await ids()).toEqual([...idsOf(LINKED, 7, 15), ...idsOf(OTHER, 16, 21)])
+  })
+
+  it('keeps them all when the new link has been read and has no Transactions', async () => {
+    stubAkahu(() => onePage([]))
+    await sync('2026-10-20T18:00:00Z')
+
+    expect(await ids()).toEqual(idsOf(LINKED, 7, 20))
+  })
+
+  it('still removes what the new link itself withdraws, its earliest Transaction included', async () => {
+    stubAkahu(() => onePage(history(OTHER, 16, 20)))
+    await sync('2026-10-20T18:00:00Z')
+    stubAkahu(() => onePage(history(OTHER, 17, 21)))
+    expect((await sync('2026-10-21T18:00:00Z')).accounts[0]).toMatchObject({ removed: 1 })
+
+    expect(await ids()).toEqual([...idsOf(LINKED, 7, 15), ...idsOf(OTHER, 17, 21)])
+  })
+
+  it('treats a Transaction synced before its link was recorded as another link’s', async () => {
+    await env.DB.prepare('UPDATE transactions SET akahu_account_id = NULL').run()
+    stubAkahu(() => onePage(history(OTHER, 16, 20)))
+    await sync('2026-10-20T18:00:00Z')
+
+    expect(await ids()).toEqual([...idsOf(LINKED, 7, 15), ...idsOf(OTHER, 16, 20)])
+  })
+
+  it('keeps the Transfer pair of a Transaction it keeps', async () => {
+    const partner = (await env.DB.prepare("INSERT INTO transactions (account_id, date, amount_cents, description, source) VALUES (?, '2026-10-10', 1000, 'EXAMPLE', 'import') RETURNING id").bind(otherAccountId).first<{ id: number }>())!.id
+    await env.DB.prepare('UPDATE transactions SET transfer_of = ? WHERE akahu_id = ?').bind(partner, idsOf(LINKED, 10, 10)[0]).run()
+    stubAkahu(() => onePage(history(OTHER, 16, 20)))
+    await sync('2026-10-20T18:00:00Z')
+
+    expect(await env.DB.prepare('SELECT transfer_of FROM transactions WHERE akahu_id = ?').bind(idsOf(LINKED, 10, 10)[0]).first()).toEqual({ transfer_of: partner })
+  })
+})
+
+// The Admin links the Account to another Akahu account while a Sync is reading the old one: what that run found is the old link's, so
+// neither its mark nor its failure may be the new link's, or the new link's first Sync would start from a day it never read.
+describe('an Account whose link changes while a Sync is running', () => {
+  const relinkThen = (answer: () => Response) =>
+    stubAkahu(async () => {
+      await env.DB.prepare('UPDATE accounts SET akahu_account_id = ? WHERE id = ?').bind(OTHER, accountId).run()
+      return answer()
+    })
+  const failureOf = async () => (await env.DB.prepare('SELECT akahu_last_failure FROM accounts WHERE id = ?').bind(accountId).first<{ akahu_last_failure: string | null }>())!.akahu_last_failure
+
+  it('does not get the old run’s last-success mark', async () => {
+    relinkThen(() => onePage([transaction()]))
+    await runSync()
+    expect(await syncedAt(accountId)).toBeNull()
+  })
+
+  it('does not get the old run’s failure', async () => {
+    relinkThen(() => asJson({}, 500))
+    await runSync()
+    expect(await failureOf()).toBeNull()
+  })
+
+  it('loses no Transaction to the old run', async () => {
+    await env.DB.prepare("INSERT INTO transactions (account_id, date, amount_cents, description, source, akahu_id) VALUES (?, '2026-10-18', -100, 'EXAMPLE NEW LINK', 'sync', 'trans_new_link')").bind(accountId).run()
+    relinkThen(() => onePage([transaction()]))
+    await runSync()
+    expect((await rows()).map((row) => row.akahu_id)).toContain('trans_new_link')
   })
 })
 
@@ -1456,7 +1555,7 @@ describe('a long backlog', () => {
   })
 
   it('withdraws nothing dated after the part of the window it read', async () => {
-    await env.DB.prepare("INSERT INTO transactions (account_id, date, amount_cents, description, source, akahu_id) VALUES (?, '2026-10-10', -100, 'LATER', 'sync', 'trans_later')").bind(accountId).run()
+    await env.DB.prepare("INSERT INTO transactions (account_id, date, amount_cents, description, source, akahu_id, akahu_account_id) VALUES (?, '2026-10-10', -100, 'LATER', 'sync', 'trans_later', ?)").bind(accountId, LINKED).run()
     stubAkahu(() => onePage([]))
 
     await runSync()

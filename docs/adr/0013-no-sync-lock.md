@@ -17,7 +17,8 @@ overlaps the last run's by RECHECK_DAYS (worker/sync.ts; ADR 0003, spec 49), so 
   twice.
 - **The last-success mark.** `akahu_synced_at` moves only for an Account that finished. Two runs that both finish write their
   own `now` (or, for an Account still catching up on a long gap, the moment each read to: worker/sync.ts `MAX_WINDOW_DAYS`), so the later-finishing of the two can leave the *earlier* moment on the row. That only widens the next run's
-  window, which is the direction Sync is already built to tolerate.
+  window, which is the direction Sync is already built to tolerate. A run that was reading an Akahu account the Account is no
+  longer linked to writes neither the mark nor a failure, and withdraws nothing.
 - **The budgets.** Each run is its own Workers invocation with its own 50 subrequests and 50 D1 queries (ADR 0004), and
   `MAX_PAGES` caps the pages of a run, not of a day. Two runs cannot between them breach either per-invocation budget. What
   they can do is spend twice the Akahu page requests and twice the D1 row writes against the daily 100,000, bounded by

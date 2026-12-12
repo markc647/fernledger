@@ -6,7 +6,7 @@
 // The window, per Account: from the later of its Cutover Date and RECHECK_DAYS before its last successful Sync, to now. The
 // Cutover Date is the floor because an Import owns everything before it and the two sources never overlap (ADR 0003). The
 // re-check is because a Transaction already synced can still change, and anything Akahu stops returning inside the window is
-// removed (spec 49).
+// removed (spec 49), unless it came from another Akahu account than the one linked now (WITHDRAWN).
 //
 // Repeating a Sync is safe: every row carries Akahu's own ID and is written with ON CONFLICT DO UPDATE on it, so an overlapping
 // window updates what it already holds and never adds a second copy (spec 48).
@@ -139,13 +139,13 @@ export const LINKED_ACCOUNTS = `
 // somehow arrived under another Account stays where it is rather than moving silently, and ticket 29 (#30) is where a broken or
 // changed Account Link is dealt with. `source` is not updated either: a row is 'sync' from the moment Sync wrote it.
 //
-// ?1 is the Account's ID, ?2 the rows.
+// ?1 is the Account's ID, ?2 the rows, ?3 the Akahu account that returned them (migration 2801).
 export const UPSERT_SYNCED = `
   INSERT INTO transactions (
     account_id, date, amount_cents, description, bank_memo, bank_type, bank_reference, source, akahu_id, merchant,
     bank_counterparty_account, bank_card_suffix, bank_particulars, bank_payment_code, akahu_date_raw, has_bank_time, akahu_first_seen_at,
     akahu_category_id, akahu_category_name, akahu_category_group_id, akahu_category_group_name, akahu_balance_cents, akahu_hash,
-    akahu_updated_at, akahu_posted_date, akahu_connection_id)
+    akahu_updated_at, akahu_posted_date, akahu_connection_id, akahu_account_id)
   SELECT ?1,
          json_extract(value, '$.date'),
          json_extract(value, '$.amountCents'),
@@ -171,7 +171,8 @@ export const UPSERT_SYNCED = `
          json_extract(value, '$.hash'),
          json_extract(value, '$.updatedAt'),
          json_extract(value, '$.postedDate'),
-         json_extract(value, '$.connectionId')
+         json_extract(value, '$.connectionId'),
+         ?3
   FROM json_each(?2)
   -- Required, not decoration: after an INSERT … SELECT … FROM, SQLite reads a bare ON CONFLICT as a JOIN's ON and refuses the
   -- statement ("a JOIN clause is required before ON"), so the upsert clause must follow a WHERE. This one also says the rule the
@@ -199,15 +200,20 @@ export const UPSERT_SYNCED = `
     akahu_hash = excluded.akahu_hash,
     akahu_updated_at = excluded.akahu_updated_at,
     akahu_posted_date = excluded.akahu_posted_date,
-    akahu_connection_id = excluded.akahu_connection_id`
+    akahu_connection_id = excluded.akahu_connection_id,
+    akahu_account_id = excluded.akahu_account_id`
 
 // The last-success mark. It sets the last failure in the same statement and so for no extra query: ?3 is NULL when the Account has
 // just finished, which has nothing wrong with it, or 'catching-up' when it read as far as one run may and not yet to now
-// (MAX_WINDOW_DAYS). The Sync status reads that column for the cause it names (spec 59).
-export const MARK_SYNCED = 'UPDATE accounts SET akahu_synced_at = ?2, akahu_last_failure = ?3 WHERE id = ?1'
+// (MAX_WINDOW_DAYS). The Sync status reads that column for the cause it names (spec 59). Only while the Account is still linked to
+// the Akahu account that was read (?4), as the details statement is: a link changed while a Sync was running has not been read.
+export const MARK_SYNCED = 'UPDATE accounts SET akahu_synced_at = ?2, akahu_last_failure = ?3 WHERE id = ?1 AND akahu_account_id = ?4'
 
-/** Why the last Sync of this Account did not finish, for the status to name. ?2 is one of worker/akahu.ts's AkahuFailure words. */
-export const MARK_FAILURE = 'UPDATE accounts SET akahu_last_failure = ?2 WHERE id = ?1'
+/**
+ * Why the last Sync of this Account did not finish, for the status to name. ?2 is one of SyncFailure's words, ?3 the Akahu account
+ * the run was reading: a link changed meanwhile does not get the old link's failure.
+ */
+export const MARK_FAILURE = 'UPDATE accounts SET akahu_last_failure = ?2 WHERE id = ?1 AND akahu_account_id = ?3'
 
 // Akahu stopped listing a linked Account, which is "Account Link broken" (spec 32). COALESCE keeps the first run that missed it, so
 // the status can say since when; only while the Account is still linked to that Akahu account, as the details statement is.
@@ -226,12 +232,20 @@ export const MARK_MISSING = `UPDATE accounts SET akahu_missing_since = COALESCE(
 //   about those days, and a Transaction on the day itself may have been stamped after the moment it was asked up to.
 // - Anything at all after a run that did not finish. The caller runs this only when the fetch was complete: a run cut short at
 //   the page budget has not seen the whole window, and every Transaction it did not reach would look withdrawn.
+// - What another Akahu account brought in, from before the first day this one returned. An Account linked again may get an Akahu
+//   account that holds only a few days, and that one not returning an older Transaction says nothing about it. From its first day
+//   (?6) on it returns the same money under IDs of its own, so there the old link's rows go, or each would be held twice. A row whose
+//   Akahu account is not known (synced before migration 2801) is taken for another's, which can only keep too much.
+// - Anything at all once the Account is linked elsewhere: a run still reading the old link knows nothing about the new one's rows.
 //
-// ?1 is the Account, ?2 the window's first date, ?3 the JSON array of Akahu IDs this Sync did return, ?4 the date it read to or NULL.
+// ?1 is the Account, ?2 the window's first date, ?3 the JSON array of Akahu IDs this Sync did return, ?4 the date it read to or NULL,
+// ?5 the Akahu account it asked, ?6 the earliest date among what that returned, or NULL when it returned nothing.
 const WITHDRAWN = `
   SELECT id FROM transactions
   WHERE account_id = ?1 AND source = 'sync' AND date >= ?2 AND (?4 IS NULL OR date < ?4)
-    AND akahu_id IS NOT NULL AND akahu_id NOT IN (SELECT value FROM json_each(?3))`
+    AND akahu_id IS NOT NULL AND akahu_id NOT IN (SELECT value FROM json_each(?3))
+    AND (akahu_account_id = ?5 OR date >= ?6)
+    AND EXISTS (SELECT 1 FROM accounts WHERE accounts.id = ?1 AND accounts.akahu_account_id = ?5)`
 
 // What the batch needs to know first, in the one read before it: the highest Transaction ID (the Rules and the pairing take the rows
 // above it as new), and which of the rows this Sync returns are already held with values that Akahu has since corrected.
@@ -253,10 +267,10 @@ export const BEFORE_WRITE = `
 
 // Lets go of the Transfer pairs that no longer hold: a withdrawn Transaction's partner, which would otherwise be left pointing at a
 // row that is no longer there (worker/transfers.ts does the same when an Import removes rows), and both halves of a pair a moved row
-// (?5, BEFORE_WRITE) was in. Re-pairing is what pairTransfersStatement does afterwards, with whatever Akahu returned in place of the
+// (?7, BEFORE_WRITE) was in. Re-pairing is what pairTransfersStatement does afterwards, with whatever Akahu returned in place of the
 // withdrawn and with the moved rows' new date and amount. ?2 is NULL when nothing is withdrawn, which makes WITHDRAWN find nothing.
 export const LET_GO_OF_PAIRS = `UPDATE transactions SET transfer_of = NULL
-  WHERE transfer_of IN (${WITHDRAWN}) OR id IN (SELECT value FROM json_each(?5)) OR transfer_of IN (SELECT value FROM json_each(?5))`
+  WHERE transfer_of IN (${WITHDRAWN}) OR id IN (SELECT value FROM json_each(?7)) OR transfer_of IN (SELECT value FROM json_each(?7))`
 
 export const DELETE_WITHDRAWN = `DELETE FROM transactions WHERE id IN (${WITHDRAWN})`
 
@@ -473,7 +487,7 @@ export async function syncAll(env: Env, now: Date): Promise<SyncOutcome> {
   // want of budget must not spend the little that is left.
   const markFailure = async (account: LinkedAccount, reason: SyncFailure) => {
     if (queriesLeft <= 0) return
-    await env.DB.prepare(MARK_FAILURE).bind(account.id, reason).run()
+    await env.DB.prepare(MARK_FAILURE).bind(account.id, reason, account.akahu_account_id).run()
     queriesLeft -= 1
   }
 
@@ -513,7 +527,7 @@ export async function syncAll(env: Env, now: Date): Promise<SyncOutcome> {
       // record or check, so these two queries sit inside the share (QUERIES_PER_ACCOUNT) that those four would have spent.
       await env.DB.batch([
         env.DB.prepare(MARK_MISSING).bind(account.id, account.akahu_account_id, now.toISOString()),
-        env.DB.prepare(MARK_FAILURE).bind(account.id, 'link-broken'),
+        env.DB.prepare(MARK_FAILURE).bind(account.id, 'link-broken', account.akahu_account_id),
       ])
     }
     const answer = await fetchAkahuTransactions(tokens, account.akahu_account_id, { start, end: until.toISOString() }, budget)
@@ -523,7 +537,7 @@ export async function syncAll(env: Env, now: Date): Promise<SyncOutcome> {
       // (ADR 0004: writes are batched). The Account's share (QUERIES_PER_ACCOUNT) holds both, and a failed Account spends little of it.
       await env.DB.batch([
         ...(details === null ? [] : [detailsStatement(env.DB, account, details)]),
-        env.DB.prepare(MARK_FAILURE).bind(account.id, answer.reason),
+        env.DB.prepare(MARK_FAILURE).bind(account.id, answer.reason, account.akahu_account_id),
       ])
       queriesLeft -= details === null ? 1 : 2
       outcomes.push({ accountId: account.id, written: 0, removed: 0, complete: false, failure: answer.reason })
@@ -538,7 +552,7 @@ export async function syncAll(env: Env, now: Date): Promise<SyncOutcome> {
     if (notRead) {
       logEvent('sync.account.not-read', { id: account.id })
       // Inside the Account's share: a Sync that did not finish withdraws nothing, sets no mark and records no balance.
-      await env.DB.prepare(MARK_FAILURE).bind(account.id, 'not-read').run()
+      await env.DB.prepare(MARK_FAILURE).bind(account.id, 'not-read', account.akahu_account_id).run()
     }
     // Only what Akahu said in this run: a balance stored by an earlier run is not new, and the Account may not have been listed.
     // And only once the window reached now: Akahu's balance is today's, and an Account still catching up has not the Transactions to explain it.
@@ -600,16 +614,19 @@ export async function writeAccount(db: D1Database, account: LinkedAccount, rows:
   const afterId = before.after_id
   const moved: number[] = JSON.parse(before.moved)
   const reworded: number[] = JSON.parse(before.reworded)
-  const upsert = rows.length === 0 ? [] : [db.prepare(UPSERT_SYNCED).bind(account.id, json)]
-  const letGo = withdrawable || moved.length > 0 ? [db.prepare(LET_GO_OF_PAIRS).bind(account.id, withdrawable ? from : null, ids, to, before.moved)] : []
+  // ISO dates compare correctly as text.
+  const earliest = rows.reduce<string | null>((least, row) => (least === null || row.date < least ? row.date : least), null)
+  const withdrawn = [account.id, withdrawable ? from : null, ids, to, account.akahu_account_id, earliest]
+  const upsert = rows.length === 0 ? [] : [db.prepare(UPSERT_SYNCED).bind(account.id, json, account.akahu_account_id)]
+  const letGo = withdrawable || moved.length > 0 ? [db.prepare(LET_GO_OF_PAIRS).bind(...withdrawn, before.moved)] : []
   const statements = [
     ...upsert,
     // The pairs that no longer hold are let go first, then the withdrawn rows go, then the Rules and the pairing over what is left.
     ...letGo,
-    ...(withdrawable ? [db.prepare(DELETE_WITHDRAWN).bind(account.id, from, ids, to)] : []),
+    ...(withdrawable ? [db.prepare(DELETE_WITHDRAWN).bind(...withdrawn)] : []),
     applyRulesStatement(db, { accountNumber: account.account_number, afterId, redo: reworded }),
     pairTransfersStatement(db, { accountNumber: account.account_number, afterId, redo: moved }),
-    ...(syncedAt === null ? [] : [db.prepare(MARK_SYNCED).bind(account.id, syncedAt.toISOString(), to === null ? null : 'catching-up')]),
+    ...(syncedAt === null ? [] : [db.prepare(MARK_SYNCED).bind(account.id, syncedAt.toISOString(), to === null ? null : 'catching-up', account.akahu_account_id)]),
     ...(details === null ? [] : [detailsStatement(db, account, details)]),
     // Last, so it counts the rows above. A balance that Akahu read on a day this Account already has one for replaces it.
     ...(balance === null ? [] : [recordBalance(db, { accountNumber: account.account_number, ...balance, source: 'sync', status: 'alone' })]),
