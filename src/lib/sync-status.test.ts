@@ -78,6 +78,13 @@ describe('the Sync status', () => {
     expect(status!.action).toBe('The next Sync carries on. Run a Sync now to catch up sooner.')
   })
 
+  it('says when Akahu has not read an Account’s Transactions yet, and what may get it going', () => {
+    const status = asAdmin([linked({ akahuLastFailure: 'not-read' })])
+    expect(status!.tone).toBe('warning')
+    expect(status!.cause).toBe('Akahu lists Kiwibank but has not read its Transactions yet, so there are none to bring in.')
+    expect(status!.action).toBe('A new link can take a day. If this lasts longer, reconnect it in Akahu.')
+  })
+
   it('reads a Link the Worker marked broken the same as one Akahu has stopped listing', () => {
     const status = asAdmin([linked({ akahuLastFailure: 'link-broken' })])
     expect(status!.cause).toContain('needs reconnecting in Akahu')

@@ -83,6 +83,12 @@ const CAUSES: { failure: SyncFailure; hard: boolean; cause: (banks: string, many
     action: () => 'The next Sync will try again. Run a Sync now if you would rather not wait.',
   },
   {
+    failure: 'not-read',
+    hard: false,
+    cause: (banks, many) => `Akahu lists ${banks} but has not read ${many ? 'their' : 'its'} Transactions yet, so there are none to bring in.`,
+    action: (many) => `A new link can take a day. If this lasts longer, reconnect ${many ? 'them' : 'it'} in Akahu.`,
+  },
+  {
     failure: 'no-window',
     hard: false,
     cause: (banks, many) => `${banks} ${many ? 'have' : 'has'} no Cutover Date, so Sync leaves ${many ? 'them' : 'it'} alone.`,

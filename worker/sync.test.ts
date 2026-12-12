@@ -1236,6 +1236,72 @@ describe('a broken Account Link is never a finished Sync', () => {
   })
 })
 
+// Akahu can list an Account and read its balance for weeks without ever reading its Transactions (a credit card did, 2026-10-24 to
+// 2026-11-29). Its answer for them is then an empty page that means "not read yet", not "none". Taken as a finished Sync it moves the
+// last-success mark past days nobody has read, which are then never asked for, and withdraws every Synced Transaction in the window.
+describe('an Account whose Transactions Akahu has not read yet', () => {
+  const READ = '2026-10-20T02:46:00.000Z'
+  const listed = (refreshed: Record<string, string>) => () => asJson({ items: [{ _id: LINKED, name: 'EXAMPLE', refreshed }] })
+  const failureOf = async (id: number) =>
+    (await env.DB.prepare('SELECT akahu_last_failure FROM accounts WHERE id = ?').bind(id).first<{ akahu_last_failure: string | null }>())!.akahu_last_failure
+
+  it('is not marked synced, and the run says why', async () => {
+    accountsAnswer = listed({ balance: READ })
+    stubAkahu(() => onePage([]))
+
+    const outcome = await runSyncOutcome()
+
+    expect(await syncedAt(accountId)).toBeNull()
+    expect(outcome.success).toBe(false)
+    expect(outcome.accounts[0]).toMatchObject({ complete: false, failure: 'not-read' })
+    expect(await failureOf(accountId)).toBe('not-read')
+    expect(logged.join('\n')).toContain('sync.account.not-read')
+  })
+
+  it('is asked for from its Cutover Date once Akahu has read it, so no day is missed', async () => {
+    accountsAnswer = listed({ balance: READ })
+    stubAkahu(() => onePage([]))
+    await runSync()
+
+    accountsAnswer = listed({ balance: READ, transactions: READ })
+    calls = []
+    stubAkahu(() => onePage([transaction()]))
+    await runSync()
+
+    expect(new URL(calls[0]!.url).searchParams.get('start')).toBe(new Date(Date.parse(nzDayStart('2026-10-01')) - 1).toISOString())
+    expect(await rows()).toHaveLength(1)
+    expect(await syncedAt(accountId)).toBe('2026-10-20T18:00:00.000Z')
+    expect(await failureOf(accountId)).toBeNull()
+  })
+
+  it('keeps the Synced Transactions it has, as when it was linked again to an Akahu account with none read', async () => {
+    accountsAnswer = listed({ balance: READ, transactions: READ })
+    stubAkahu(() => onePage([transaction()]))
+    await runSync()
+
+    accountsAnswer = listed({ balance: READ })
+    stubAkahu(() => onePage([]))
+    await runSync()
+
+    expect(await rows()).toHaveLength(1)
+  })
+
+  it('is a finished Sync all the same when Akahu does answer with Transactions', async () => {
+    accountsAnswer = listed({ balance: READ })
+    stubAkahu(() => onePage([transaction()]))
+
+    expect((await runSyncOutcome()).accounts[0]).toMatchObject({ written: 1, complete: true })
+    expect(await syncedAt(accountId)).toBe('2026-10-20T18:00:00.000Z')
+  })
+
+  it('is a finished Sync when Akahu has read it and there are none', async () => {
+    accountsAnswer = listed({ balance: READ, transactions: READ })
+    stubAkahu(() => onePage([]))
+
+    expect((await runSyncOutcome()).accounts[0]).toMatchObject({ written: 0, complete: true })
+  })
+})
+
 // Akahu may correct a Transaction it has already given (spec 49's re-check is there to see it). What was worked out from the old
 // values, its Rule result and its Transfer pair, is worked out again from the new ones in the same batch; a row that comes back
 // unchanged is left exactly as it was.

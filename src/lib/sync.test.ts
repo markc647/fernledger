@@ -78,6 +78,14 @@ describe('an Account the run did not reach', () => {
   })
 })
 
+describe('an Account whose Transactions Akahu has not read yet', () => {
+  it('says so, rather than that there was nothing new', () => {
+    const note = accountNote({ accountId: 1, written: 0, removed: 0, complete: false, failure: 'not-read' })
+    expect(note.tone).toBe('warning')
+    expect(note.text).toBe('Akahu has not read this Account’s Transactions from the bank yet, so there was nothing to bring in. A new link can take a day. If this lasts longer, reconnect it in Akahu.')
+  })
+})
+
 // A long gap is read two months a run (worker/sync.ts: MAX_WINDOW_DAYS), so here running again does get further.
 describe('an Account catching up on a long gap', () => {
   it('says what it brought in, that there is more, and that running again carries on', () => {

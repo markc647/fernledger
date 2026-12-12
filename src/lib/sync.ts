@@ -73,6 +73,12 @@ export function accountNote(account: AccountOutcome): { tone: Tone; text: string
         tone: 'danger',
         text: 'Akahu has stopped listing this Account, so its Account Link is broken. No Transaction was removed. Reconnect the bank in Akahu, then link the Account again in Settings.',
       }
+    // Akahu lists the Account but has no Transactions for it yet, so the Account is not marked synced and the next Sync asks for the same days.
+    case 'not-read':
+      return {
+        tone: 'warning',
+        text: 'Akahu has not read this Account’s Transactions from the bank yet, so there was nothing to bring in. A new link can take a day. If this lasts longer, reconnect it in Akahu.',
+      }
     default:
       // The page cap: MAX_PAGES is the most pages one Sync may ask for over all its Accounts (worker/akahu.ts), so running again
       // asks for the same window again and gets no further. Don't offer that as a fix.
