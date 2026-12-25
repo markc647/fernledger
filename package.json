@@ -56,7 +56,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
-    "@cloudflare/vite-plugin": "^1.72.1",
+    "@cloudflare/vite-plugin": "^2.2.3",
     "@cloudflare/vitest-plugin": "^1.13.2",
     "@cloudflare/workers-types": "^5.20261027.1",
     "@playwright/test": "^1.66.1",
