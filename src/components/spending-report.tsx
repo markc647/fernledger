@@ -14,7 +14,7 @@ const columns: Column<SpendingCategory>[] = [
   { key: 'spent', header: 'Spent', align: 'end', className: `${PAPER} [overflow-wrap:normal]`, cell: (row) => <Spent cents={row.cents} /> },
 ]
 
-/** What a reader needs before the figures: what is counted as spending, and what is not. The "?" beside the Report's title has it on screen, and a printout has it before the figures (`ReportFrame`). */
+/** What a reader needs before the figures: what is counted as spending, and what is not. The "?" beside the Report's title has it, and a printout leaves it out (`ReportFrame`). */
 export const SPENDING_NOTES: ReportNotes = {
   title: 'About these figures',
   body: (

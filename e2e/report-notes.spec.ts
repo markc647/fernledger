@@ -16,7 +16,7 @@ import {
 } from './report-helpers'
 
 // A Report's notes (`ReportNotes`, src/components/report-frame.tsx, CODING_STANDARDS.md#ui): what a reader reads once about its figures is not on the screen under the Report's title, where it
-// would push the figures down. It is in a sheet, the same HelpSheet as the page's "?", behind a "?" beside the Report's own title, and on paper it stays a section before the figures. The
+// would push the figures down. It is in a sheet, the same HelpSheet as the page's "?", behind a "?" beside the Report's own title, and it is not printed. The
 // sheet is the page's component, tested once in help-sheet.spec.ts; here the Spending by Category Report is tested for where its "?" is and that Esc gives focus back to it, and each of the
 // five for what they share. What each says, and the paper layout it takes part in, are in the Reports' own specs.
 
@@ -88,10 +88,8 @@ test.describe('the Spending by Category Report', () => {
     expect(buttonBox.width, 'a touch target, as every button is').toBeGreaterThanOrEqual(await targetSize(page))
     expect(buttonBox.height).toBeGreaterThanOrEqual(await targetSize(page))
 
-    // The notes are in the page for paper, and not on the screen: nothing named for them, and none of their words showing.
-    const says = report.getByText(SPENDING.says)
-    await expect(says).toHaveCount(1)
-    await expect(says).toBeHidden()
+    // The notes are not in the page until the sheet is opened: nothing named for them, and none of their words.
+    await expect(report.getByText(SPENDING.says)).toHaveCount(0)
     await expect(report.getByRole('region', { name: NOTES_TITLE })).toHaveCount(0)
     await expect(notesSheet(page)).toHaveCount(0)
 
@@ -106,9 +104,9 @@ test.describe('the Spending by Category Report', () => {
   })
 })
 
-// The same of the other four: the "?" is called for their notes, they are not on the screen, the sheet has them, and the paper has the same words in a section named the same.
+// The same of the other four: the "?" is called for their notes, they are not on the screen, the sheet has them, and the paper has neither.
 for (const c of [SPENDING, ...OTHERS]) {
-  test(`${c.name}: its notes are in a sheet on the screen and a section on paper, the same paragraphs, and the "?" is not printed`, async ({ page, context, baseURL }) => {
+  test(`${c.name}: its notes are in a sheet on the screen, and neither they nor the "?" are printed`, async ({ page, context, baseURL }) => {
     await signInAs(context, 'admin')
     const accountId = await seed(context, baseURL!)
     await page.goto(address(c, accountId))
@@ -120,15 +118,12 @@ for (const c of [SPENDING, ...OTHERS]) {
     const sheet = await openNotes(page, report, c.title)
     await expect(sheet.getByRole('heading', { name: c.title })).toBeVisible()
     await expect(sheet.getByRole('region', { name: c.title })).toContainText(c.says)
-    const onScreen = await sheet.getByRole('region', { name: c.title }).locator('p').allTextContents()
-    expect(onScreen.length).toBeGreaterThan(1)
     await closeNotes(page, c.title)
 
     await page.emulateMedia({ media: 'print' })
-    const printed = report.getByRole('region', { name: c.title })
-    await expect(printed).toBeVisible()
-    await expect(printed.getByRole('heading', { level: 2, name: c.title })).toBeVisible()
-    expect(await printed.locator('p').allTextContents(), 'written once: the same on paper').toEqual(onScreen)
+    await expect(report.getByRole('heading', { level: 1, name: c.name })).toBeVisible() // the paper layout is on
+    await expect(report.getByText(c.title)).toBeHidden()
+    await expect(report.getByText(c.says)).toBeHidden()
     await expect(notesButton(report, c.title)).toBeHidden()
   })
 }

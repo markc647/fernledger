@@ -680,7 +680,7 @@ test.describe('printed', () => {
     expect(squash(all)).toContain(squash(noCategoryNotice(NO_CATEGORY)))
     expectPageNumbers(pages)
     expectBareMargins(pages)
-    expectNoTypeUnder10_5pt(pages, 50)
+    expectNoTypeUnder10_5pt(pages, 35)
     // The table's heading, with what the Report is, when it was generated, what the Difference is, what is not counted and what has no Category, is on every page that has the table.
     const withTable = expectIdentityOnEveryPage(pages, 'The Difference is income less spending.', `${TITLE} – ${NAME} – ${d.everyday.name} (${d.everyday.number}) – ${range(d.year)}`, 1)
     for (const p of withTable) {

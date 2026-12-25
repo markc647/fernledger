@@ -669,9 +669,9 @@ test.describe('printed', () => {
     const { year, names } = dataFor(testInfo.project.name)
     const pages = await readPdf(await page.pdf({ format: 'A4' }))
     const withRows = expectIdentityOnEveryPage(pages, rowsMarker(names), `${TITLE} – Budget vs actual – All Accounts – ${range(year)}`, 3)
-    // What is not counted is in each page's own body too, not only in the first page's notes, so a loose page can be read alone.
+    // What is not counted is in each page's own body, because the notes are not printed, so a loose page can be read alone.
     for (const p of withRows) expect(squash(textOf(p)), `page ${pages.indexOf(p) + 1}`).toContain(squash(NOT_COUNTED))
-    expect(withRows.slice(1).length).toBeGreaterThanOrEqual(2) // and that is true of pages after the first, where the notes are not
+    expect(withRows.slice(1).length).toBeGreaterThanOrEqual(2) // and that is true of pages after the first
   })
 
   test('has nothing in the top margin and only the page number in the bottom one', async ({ page }) => {

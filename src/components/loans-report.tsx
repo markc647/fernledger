@@ -148,8 +148,8 @@ function LoansSummary({ sections, to }: { sections: LoanSection[]; to: string })
 }
 
 /**
- * What a reader needs before the figures: what a loan is here, which way the money owed runs, and how a Transfer counts. The "?" beside the Report's title has it on screen, and a
- * printout has it before the figures (`ReportFrame`), so a printed page can be read on its own.
+ * What a reader needs before the figures: what a loan is here, which way the money owed runs, and how a Transfer counts. The "?" beside the Report's title has it, and a
+ * printout leaves it out (`ReportFrame`).
  */
 export const LOANS_NOTES: ReportNotes = {
   title: 'About these figures',
