@@ -77,7 +77,7 @@ export function WholeMonthsNotice({ report }: { report: BudgetReport }) {
   return words === null ? null : <p className="mt-6 border-2 border-foreground p-3 font-semibold break-inside-avoid">{words}</p>
 }
 
-/** What a reader needs before the figures: which Budget a month has, what counts as spending and what does not, and how Categories are taken. The "?" beside the Report's title has it on screen, and a printout has it before the figures (`ReportFrame`). */
+/** What a reader needs before the figures: which Budget a month has, what counts as spending and what does not, and how Categories are taken. The "?" beside the Report's title has it, and a printout leaves it out (`ReportFrame`). */
 export const BUDGET_VS_ACTUAL_NOTES: ReportNotes = {
   title: 'About these figures',
   body: (

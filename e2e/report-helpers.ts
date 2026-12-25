@@ -248,7 +248,7 @@ export async function expectOwnPage(page: Page) {
 }
 
 // A Report's notes (`ReportNotes`, src/components/report-frame.tsx): what a reader reads once about its figures. On screen they are in a sheet behind the "?" beside the Report's own
-// title, which is named for them and not as the page's "?" is ("About this page", e2e/help-helpers.ts); on paper they are a section before the figures. The Transaction listing has none.
+// title, which is named for them and not as the page's "?" is ("About this page", e2e/help-helpers.ts); they are not printed. The Transaction listing has none.
 
 /** What a Report's "?" is called and its sheet titled: "About these figures", or for Balances "About these balances". */
 export const NOTES_TITLE = 'About these figures'

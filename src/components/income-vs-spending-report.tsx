@@ -53,7 +53,7 @@ const columns = (from: string, to: string): Column<MonthFigures>[] => [
   { key: 'difference', header: DIFFERENCE, align: 'end', className: `${PAPER} [overflow-wrap:normal]`, cell: (row) => <Amount cents={row.differenceCents} /> },
 ]
 
-/** What a reader needs before the figures: what Income and Spending are, how the dates are counted, and what is not counted. The "?" beside the Report's title has it on screen, and a printout has it before the figures (`ReportFrame`). */
+/** What a reader needs before the figures: what Income and Spending are, how the dates are counted, and what is not counted. The "?" beside the Report's title has it, and a printout leaves it out (`ReportFrame`). */
 export const INCOME_VS_SPENDING_NOTES: ReportNotes = {
   title: 'About these figures',
   body: (

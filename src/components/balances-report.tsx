@@ -129,7 +129,7 @@ function AccountSection({ section }: { section: AccountBalances }) {
   )
 }
 
-/** What a reader needs before the figures: how often, where a balance comes from, and what "held" means. The "?" beside the Report's title has it on screen, and a printout has it before the figures (`ReportFrame`). */
+/** What a reader needs before the figures: how often, where a balance comes from, and what "held" means. The "?" beside the Report's title has it, and a printout leaves it out (`ReportFrame`). */
 export const BALANCES_NOTES: ReportNotes = {
   title: 'About these balances',
   body: (
