@@ -3,7 +3,7 @@
 // The Worker can't be asked for a backup: it starts one only from its weekly cron, and its /api is behind
 // Cloudflare Access. So this runs the Worker's own backup code (worker/backup.ts) here, and gives it a D1 and an
 // R2 that talk to your account through Wrangler. The format, the cursor and the manifest are exactly the cron's,
-// so the Worker's other crons carry on the same run and scripts/restore.mjs reads it like any other backup.
+// so the Worker's other crons carry on the same run if this one stops (ten minutes later: HOLD_MS) and scripts/restore.mjs reads it like any other backup.
 // Nothing here knows how a backup is laid out; it only hands the code its database and bucket and waits.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -129,11 +129,11 @@ export async function takeBackup(runner, { database, bucket, fresh = false, log 
       log(`A complete backup for ${prefix.slice('backups/'.length)} already exists in the bucket, so it is used as it is. Rows written since it was taken are not in it; the restore point recorded next covers them.`)
     } else {
       log(`Backing up "${database}" to the R2 bucket "${bucket}" (${prefix}) with the Worker's backup code. This can take a few minutes.`)
-      await startBackup(env, at, prefix)
+      await startBackup(env, at, prefix, true) // true: this script has the run, so the Worker's crons leave it alone
       for (let round = 1; !(await env.BACKUPS.head(manifestKey)); round++) {
         if (round >= MAX_ROUNDS) throw new ScriptError(`The backup did not finish after ${MAX_ROUNDS} rounds.`)
         log(`  still backing up (round ${round})`)
-        await continueBackup(env)
+        await continueBackup(env, true)
       }
     }
     const manifest = parseManifest(await (await env.BACKUPS.get(manifestKey)).text(), prefix)

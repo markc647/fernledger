@@ -41,6 +41,13 @@ const OPS_TO_FINISH = 2
 
 export const BACKUP_STATE_KEY = 'backups/run-state.json'
 
+/**
+ * How long the crons leave a run alone after a script (scripts/backup-run.mjs) last saved its place. Both would write the same
+ * parts from the same place, and a row edited between them would leave a part that doesn't match its checksum. Each save renews it,
+ * and a chunk takes seconds, so it only runs out when the script has stopped; then the crons carry the run on.
+ */
+export const HOLD_MS = 10 * 60_000
+
 const runState = z.object({
   status: z.enum(['running', 'complete']),
   prefix: z.string(),
@@ -52,8 +59,11 @@ const runState = z.object({
   /** Which table is being read, and the last rowid already written for it. */
   tableIndex: z.int().check(z.minimum(0)),
   after: z.int().check(z.minimum(0)),
+  /** Until when (epoch ms) a script has the run, and the crons leave it alone (HOLD_MS). */
+  heldUntil: z.optional(z.number()),
 })
 type RunState = z.infer<typeof runState>
+const isHeld = (state: RunState) => (state.heldUntil ?? 0) > Date.now()
 
 /** Where the backup run for a moment in time lives in the bucket: the NZ date of that moment. Shared with the scripts that wait for a run. */
 export const backupPrefix = (time: number) => `backups/${nzDate(new Date(time))}`
@@ -154,17 +164,19 @@ async function readChunk(db: D1Database, table: ManifestTable, after: number) {
 }
 
 /** Does as many chunks as the budgets allow, saving the cursor after each, or finishes with the manifest. */
-async function advance(env: Env, state: RunState, opsUsed: number, budget: number, persisted: boolean): Promise<void> {
+async function advance(env: Env, state: RunState, opsUsed: number, budget: number, persisted: boolean, byScript: boolean): Promise<void> {
   let ops = opsUsed
   let bytes = 0
   let rows = 0
   let saved = persisted
   const save = async () => {
+    state.heldUntil = byScript ? Date.now() + HOLD_MS : undefined
     await env.BACKUPS.put(BACKUP_STATE_KEY, JSON.stringify(state))
     ops += 1
     saved = true
   }
   try {
+    if (byScript) await save() // the crons must see the hold before the first part is read
     while (state.tableIndex < state.tables.length && bytes < INVOCATION_BYTES && ops + OPS_PER_CHUNK + OPS_TO_FINISH <= budget) {
       const table = state.tables[state.tableIndex]!
       const chunk = await readChunk(env.DB, table, state.after)
@@ -215,8 +227,9 @@ async function advance(env: Env, state: RunState, opsUsed: number, budget: numbe
 /**
  * The weekly cron: starts a new run under the NZ date of the scheduled time, unless that date is already backed up.
  * `prefix` is for scripts/backup-run.mjs only, which asks for a folder of its own so a final backup is never an older one reused.
+ * `byScript` is for it too: it holds the run (HOLD_MS). The weekly cron starts nothing while a script has one, which is a complete backup itself.
  */
-export async function startBackup(env: Env, scheduledTime: number, prefix = backupPrefix(scheduledTime)): Promise<void> {
+export async function startBackup(env: Env, scheduledTime: number, prefix = backupPrefix(scheduledTime), byScript = false): Promise<void> {
   const earlier = await readState(env)
   let ops = 1
   // Only a manifest makes a backup complete, so a finished backup of this date is never overwritten.
@@ -225,8 +238,12 @@ export async function startBackup(env: Env, scheduledTime: number, prefix = back
     return
   }
   ops += 1
+  if (!byScript && earlier?.status === 'running' && isHeld(earlier)) {
+    logEvent('backup.held')
+    return
+  }
   if (earlier?.status === 'running' && earlier.prefix === prefix) {
-    await advance(env, earlier, ops, WEEKLY_OPS, true)
+    await advance(env, earlier, ops, WEEKLY_OPS, true, byScript)
     return
   }
   let previousIncomplete: string | undefined
@@ -254,13 +271,20 @@ export async function startBackup(env: Env, scheduledTime: number, prefix = back
     tableIndex: 0,
     after: 0,
   }
-  await advance(env, state, ops, WEEKLY_OPS, false)
+  await advance(env, state, ops, WEEKLY_OPS, false, byScript)
 }
 
-/** Any other cron: carries on an unfinished run. Costs one R2 read when there is nothing to do. True when there was a run to carry on. */
-export async function continueBackup(env: Env): Promise<boolean> {
+/**
+ * Any other cron: carries on an unfinished run, unless a script has it (`byScript` is that script). Costs one R2 read when there is
+ * nothing to do. True when there was a run to carry on.
+ */
+export async function continueBackup(env: Env, byScript = false): Promise<boolean> {
   const state = await readState(env)
   if (state?.status !== 'running') return false
-  await advance(env, state, 1, CONTINUE_OPS, true)
+  if (!byScript && isHeld(state)) {
+    logEvent('backup.held')
+    return false
+  }
+  await advance(env, state, 1, CONTINUE_OPS, true, byScript)
   return true
 }

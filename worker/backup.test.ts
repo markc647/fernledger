@@ -1,7 +1,7 @@
 import { createScheduledController } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BACKUP_CARRY_ON_CRON, BACKUP_CRON, BACKUP_STATE_KEY, CHUNK_BYTES, INVOCATION_BYTES } from './backup'
+import { BACKUP_CARRY_ON_CRON, BACKUP_CRON, BACKUP_STATE_KEY, CHUNK_BYTES, continueBackup, HOLD_MS, INVOCATION_BYTES, startBackup } from './backup'
 import { BackupFormatError, checkPart, insertStatements, loadOrder, MAX_STATEMENT_BYTES, parseManifest, type Manifest } from './backup-format'
 import worker from './index'
 import { BACKUP_CHUNKS, CRON_CHUNKS, cronQueries } from './rule-rerun'
@@ -348,6 +348,52 @@ describe('free-plan limits', () => {
     const after = await Promise.all(done.parts.map((p: { key: string }) => env.BACKUPS.head(p.key)))
     expect(after.map((o) => o!.version)).toEqual(kept.map((o) => o!.version)) // not rewritten
   })
+})
+
+describe('a backup a script is taking (npm run deploy, npm run teardown)', () => {
+  it.each([BACKUP_CARRY_ON_CRON, daily, BACKUP_CRON])('is left alone by the %s cron, and the script finishes it', async (cron) => {
+    await seedChangeLog(30_000)
+    await startBackup(env, sunday.getTime(), 'backups/2026-10-12', true)
+    const held = await savedState()
+    expect(held.status).toBe('running')
+
+    await runCron(cron, sunday)
+    expect(await savedState()).toEqual(held)
+
+    while (await continueBackup(env, true));
+    const log = (await readManifest('backups/2026-10-12')).tables.find((t) => t.name === 'change_log')!
+    expect(log.rows).toBe(30_000)
+    for (const part of log.parts) await checkPart(part, await partBytes(part.key))
+  }, 60_000)
+
+  it('is held before its first part is read, so a cron cannot carry on an older run meanwhile', async () => {
+    await seedChangeLog(10)
+    const saves: number[] = []
+    const { bindings, ops } = counted()
+    const BACKUPS = new Proxy(bindings.BACKUPS, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop) as (...args: unknown[]) => unknown
+        if (prop !== 'put') return value.bind(target)
+        return (key: string, ...rest: unknown[]) => {
+          if (key === BACKUP_STATE_KEY) saves.push(ops.parts)
+          return value.call(target, key, ...rest)
+        }
+      },
+    })
+    await startBackup({ ...bindings, BACKUPS }, sunday.getTime(), 'backups/2026-10-12', true)
+    expect(saves[0]).toBe(0)
+  })
+
+  it('is carried on by a cron once the script has stopped for longer than the hold', async () => {
+    await seedChangeLog(30_000)
+    await startBackup(env, sunday.getTime(), 'backups/2026-10-12', true)
+    const later = Date.now() + HOLD_MS + 1000
+    vi.spyOn(Date, 'now').mockReturnValue(later)
+
+    await finishRun('backups/2026-10-12')
+
+    expect((await readManifest('backups/2026-10-12')).tables.find((t) => t.name === 'change_log')!.rows).toBe(30_000)
+  }, 60_000)
 })
 
 describe('runs and dates', () => {
