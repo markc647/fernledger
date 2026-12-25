@@ -8,7 +8,8 @@
 // - An invocation stops at a fixed number of D1 and R2 operations AND at about INVOCATION_BYTES of NDJSON,
 //   because encoding and hashing cost CPU in proportion to bytes. The cursor is saved after every part, so
 //   an invocation killed part-way (CPU limit, outage) loses at most the chunk it was on.
-// - The weekly cron starts a run; the other crons continue an unfinished one (a single get when idle).
+// - The weekly cron starts a run, and the carry-on cron continues it every five minutes for the rest of that hour, then again
+//   each night if it needs to, as the daily 15:00 one does (a single get when idle). More runs, not bigger ones: each has its own CPU limit.
 // - Nothing here deletes anything: an abandoned run stays in the bucket, marked, without a manifest.
 import { z } from 'zod/mini'
 import { BackupFormatError, quote, sha256Hex, tableSchema, type Manifest, type ManifestTable, type SkippedTable } from './backup-format.ts'
@@ -17,6 +18,8 @@ import { nzDate } from './nz-time.ts'
 
 /** Must match the weekly entry in wrangler.jsonc (scripts/wrangler-config.test.mjs checks). */
 export const BACKUP_CRON = '0 16 * * SUN'
+/** Carries on an unfinished backup and does nothing else: 11 runs in the hour the weekly one starts, every night. Must match wrangler.jsonc too. */
+export const BACKUP_CARRY_ON_CRON = '5-55/5 16 * * *'
 
 export const CHUNK_ROWS = 1000
 /** Kept far under the 2 MB D1 allows in one string, so a run of long Notes can't fail a read. */
@@ -28,7 +31,7 @@ export const CHUNK_BYTES = 262_144
  * not a measurement: CPU time can't be observed from inside a test. Lower it if real invocations show CPU errors.
  */
 export const INVOCATION_BYTES = 1_000_000
-/** D1 queries plus R2 calls per invocation; the limit is 50 of each. Sync has the 13:30 cron to itself, so the 15:00 one and the weekly one are the backup's. */
+/** D1 queries plus R2 calls per invocation; the limit is 50 of each. Sync has the 13:30 cron to itself, so the others are the backup's (the 15:00 one shared with the Rules re-run). */
 export const WEEKLY_OPS = 40
 export const CONTINUE_OPS = 20
 /** A chunk costs one D1 read, one R2 put for the part and one R2 put for the cursor. */

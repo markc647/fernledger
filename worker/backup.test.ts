@@ -1,7 +1,7 @@
 import { createScheduledController } from 'cloudflare:test'
 import { env } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BACKUP_CRON, BACKUP_STATE_KEY, CHUNK_BYTES, INVOCATION_BYTES } from './backup'
+import { BACKUP_CARRY_ON_CRON, BACKUP_CRON, BACKUP_STATE_KEY, CHUNK_BYTES, INVOCATION_BYTES } from './backup'
 import { BackupFormatError, checkPart, insertStatements, loadOrder, MAX_STATEMENT_BYTES, parseManifest, type Manifest } from './backup-format'
 import worker from './index'
 import { BACKUP_CHUNKS, CRON_CHUNKS, cronQueries } from './rule-rerun'
@@ -270,6 +270,31 @@ describe('free-plan limits', () => {
     expect(log.rows).toBe(rows)
     expect(log.parts.every((p) => p.bytes <= CHUNK_BYTES)).toBe(true)
     expect(log.parts.length).toBeGreaterThan(4)
+  })
+
+  it('finishes about 10 MB in the hour it starts, more than one run a night could in a week, each run inside the limits', { timeout: 60_000 }, async () => {
+    const rows = 2500
+    await env.DB.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${rows})
+       INSERT INTO change_log (actor, summary) SELECT 'a@example.com', ?1 || i FROM n`,
+    )
+      .bind('x'.repeat(4000))
+      .run()
+
+    await runCron(BACKUP_CRON, sunday)
+    let runs = 1
+    for (let minute = 5; minute <= 55 && !(await env.BACKUPS.head('backups/2026-10-12/manifest.json')); minute += 5) {
+      const next = counted()
+      await runCron(BACKUP_CARRY_ON_CRON, new Date(sunday.getTime() + minute * 60_000), next.bindings)
+      expect(next.ops.d1).toBeLessThanOrEqual(50)
+      expect(next.ops.r2).toBeLessThanOrEqual(50)
+      expect(next.ops.partBytes).toBeLessThanOrEqual(INVOCATION_BYTES + CHUNK_BYTES)
+      runs++
+    }
+
+    expect(runs, 'more runs than the weekly cron and seven daily ones').toBeGreaterThan(8)
+    const log = (await readManifest('backups/2026-10-12')).tables.find((t) => t.name === 'change_log')!
+    expect(log.rows).toBe(rows)
   })
 
   it('finishes a run bigger than one invocation across invocations, each inside the limits, and loses no rows', async () => {
