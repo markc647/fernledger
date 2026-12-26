@@ -20,7 +20,8 @@
   "d1_databases": [{ "binding": "DB", "database_name": "fernledger", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "fernledger-backups" }],
   "triggers": {
-    // UTC. Daily Sync ~01:30-02:30 NZ; backup and Rules re-run carry-on ~03:00-04:00 NZ; weekly backup start Monday ~04:00-05:00 NZ.
-    "crons": ["30 13 * * *", "0 15 * * *", "0 16 * * SUN"]
+    // UTC. Daily Sync ~01:30-02:30 NZ; backup and Rules re-run carry-on ~03:00-04:00 NZ; weekly backup start Monday ~04:00-05:00 NZ,
+    // carried on every 5 minutes for the rest of that hour (and nightly, if it isn't finished).
+    "crons": ["30 13 * * *", "0 15 * * *", "0 16 * * SUN", "5-55/5 16 * * *"]
   }
 }

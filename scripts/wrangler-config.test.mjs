@@ -20,11 +20,14 @@ test('Workers invocation logs are off, but console logs are on', () => {
 })
 
 // worker/backup.ts starts a backup when the cron that fired is exactly this string, so the two must agree.
-test('the weekly backup cron in worker/backup.ts is one of the crons in wrangler.jsonc', () => {
+test('the backup crons in worker/backup.ts are in wrangler.jsonc', () => {
   const source = readFileSync(new URL('../worker/backup.ts', import.meta.url), 'utf8')
   const cron = source.match(/export const BACKUP_CRON = '([^']+)'/)?.[1]
   assert.ok(cron, 'BACKUP_CRON not found')
   assert.ok(config.triggers.crons.includes(cron))
+  const carryOn = source.match(/export const BACKUP_CARRY_ON_CRON = '([^']+)'/)?.[1]
+  assert.ok(carryOn, 'BACKUP_CARRY_ON_CRON not found')
+  assert.ok(config.triggers.crons.includes(carryOn))
 })
 
 // worker/outbound.test.ts runs the scheduled handler once per cron it lists, so the list has to be the real one.

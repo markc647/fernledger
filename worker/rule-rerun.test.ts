@@ -3,7 +3,7 @@ import { env, exports } from 'cloudflare:workers'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import worker from './index'
 import { applyRulesStatement } from './rule-apply'
-import { BACKUP_CRON, BACKUP_STATE_KEY } from './backup'
+import { BACKUP_CARRY_ON_CRON, BACKUP_CRON, BACKUP_STATE_KEY } from './backup'
 import { MAX_RULES } from './rule-criteria'
 import { SYNC_CRON } from './sync'
 import { BACKUP_CHUNKS, chunkFor, continueRerun, CRON_CHUNKS, cronQueries, DAILY_READ_BUDGET, DAILY_WRITE_BUDGET, ESTIMATED_STEP_READS, ESTIMATED_WRITES_PER_ROW, MIN_CHUNK, QUERIES_PER_CHUNK, QUERIES_TO_FINISH, READS_PER_ROW, restartRerun, RERUN_CHUNK, startRerun, STEP_READS, stepRerun, stopRerun } from './rule-rerun'
@@ -454,7 +454,7 @@ describe('a big history', () => {
       }
     })
 
-    // Sync has the 13:30 cron to itself (worker/index.ts); the 15:00 cron is the one that carries a backup and a Rules re-run on.
+    // Sync has the 13:30 cron to itself (worker/index.ts); the 15:00 cron is the one that carries both a backup and a Rules re-run on.
     it('leaves an unfinished backup and a running re-run alone on the Sync cron, and carries them on at 15:00', LONG, async () => {
       await saveRules()
       await startOk()
@@ -468,8 +468,14 @@ describe('a big history', () => {
         expect(await state()).toBe(started)
         expect((await latest())!.doneRows).toBe(0)
 
+        // The backup's own cron carries on the backup and not the re-run.
+        await worker.scheduled(createScheduledController({ cron: BACKUP_CARRY_ON_CRON, scheduledTime: new Date('2026-10-12T16:05:00Z') }), env)
+        const carriedOn = await state()
+        expect(carriedOn).not.toBe(started)
+        expect((await latest())!.doneRows).toBe(0)
+
         await cron()
-        expect(await state()).not.toBe(started)
+        expect(await state()).not.toBe(carriedOn)
         expect((await latest())!.doneRows).toBeGreaterThan(0)
       } finally {
         for (const object of (await env.BACKUPS.list()).objects) await env.BACKUPS.delete(object.key)
