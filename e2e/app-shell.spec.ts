@@ -403,8 +403,8 @@ test.describe('the sidebar collapses to an icon rail', () => {
     await toggleButton(page).click()
     await expect(sidebar(page)).toHaveAttribute('data-state', 'collapsed')
     await settle(page)
+    await page.keyboard.press('Shift') // a key first: Radix opens no tooltip for focus a script gives after a click
     await navGroup(page, 'Help').focus()
-    await page.keyboard.press('Shift')
     await expect(page.getByRole('tooltip')).toHaveText('Help')
     await noAxeViolations(page)
   })

@@ -675,8 +675,8 @@ test.describe('colour contrast of the main pages', { tag: '@theme' }, () => {
     await siteHeader(page).getByRole('button', { name: 'Toggle sidebar' }).click()
     await expect(page.locator('[data-slot="sidebar"]:not([data-mobile])')).toHaveAttribute('data-state', 'collapsed')
     await settle(page)
+    await page.keyboard.press('Shift') // a key first, so that focus is drawn as it is for the keyboard: Radix opens no tooltip for focus a script gives after a click
     await navGroup(page, 'Help').focus()
-    await page.keyboard.press('Shift') // a key, so that focus is drawn as it is for the keyboard
     await expect(page.getByRole('tooltip')).toHaveText('Help')
     await scanner(page, testInfo.project.name, 'the sidebar rail', 'admin')('with the tooltip showing')
   })
