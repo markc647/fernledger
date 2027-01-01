@@ -148,6 +148,7 @@ describe('the balances Report', () => {
       const r = await report(from, to)
       expect(summary(r), `${from} to ${to}`).toEqual({ opening: null, rows: [], closing: null, change: null })
       expect(r.held).toEqual({ from: '2026-07-10', to: '2026-10-07' })
+      expect(r.heldBalances).toEqual({ beforeCents: OPENING, lastCents: 12_300 }) // what the Account counts for in the total of all Accounts
     }
   })
 
@@ -464,7 +465,7 @@ describe('the balances Report’s months', () => {
   })
 
   it('has nothing to say without a first and last date: no balance can be worked out', () => {
-    expect(balancesReport(request, { ...none, history: [] })).toMatchObject({ held: null, opening: null, rows: [], closing: null })
+    expect(balancesReport(request, { ...none, history: [] })).toMatchObject({ held: null, heldBalances: null, opening: null, rows: [], closing: null })
   })
 
   it('refuses to guess the opening balance of dates that begin inside the history when it has none for the day before', () => {

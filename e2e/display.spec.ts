@@ -1334,6 +1334,7 @@ test.describe('zoom', () => {
               anchor: { asOfDate: '2026-10-31', balanceCents: 123456789 },
               latestStatus: 'differs',
               held: { from: '2026-09-02', to: '2026-10-31' },
+              heldBalances: { beforeCents: -123456789, lastCents: 123456789 },
               opening: { balanceCents: -123456789, beforeFirst: false },
               rows: [{ date: '2026-10-31', balanceCents: 123456789, changeCents: 246913578, bankCents: 99999999 }],
               closing: { date: '2026-10-31', balanceCents: 123456789 },

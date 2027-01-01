@@ -282,6 +282,7 @@ const SHOTS = [
   { name: 'report-spending', path: `/reports/spending?${DATES}`, before: tableShown },
   { name: 'report-income', path: `/reports/income-vs-spending?${DATES}`, before: tableShown },
   { name: 'report-budget', path: `/reports/budget-vs-actual?${DATES}`, before: tableShown },
+  { name: 'report-balances', path: `/reports/balances?${DATES}`, before: tableShown },
   { name: 'net-worth', path: '/reports/net-worth' },
   { name: 'net-worth-chart', path: '/reports/net-worth', fullPage: false, before: async (p) => { await p.getByRole('button', { name: 'Show net worth' }).click(); await p.getByText('Show the figures').waitFor() } },
   { name: 'accounts', path: '/accounts' },

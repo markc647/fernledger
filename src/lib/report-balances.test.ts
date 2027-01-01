@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BalancesReport } from '@/generated/api/report-balances'
-import { closingLabel, describeDifference, differencesNote, differencesSummary, heldNotes, loadBalances, openingLabel, outlook, rowsDiffer, sourceOf } from './report-balances'
+import { closingLabel, describeDifference, differencesNote, differencesSummary, heldNotes, loadBalances, openingLabel, outlook, rowsDiffer, sourceOf, totalOf } from './report-balances'
 
 // What the balances Report says, as pure functions (src/lib/report-balances.ts); worker/report-balances.test.ts holds its numbers
 // to the Account's balance history, and e2e/report-balances.spec.ts checks how it prints.
@@ -12,6 +12,7 @@ const report = (over: Partial<BalancesReport> = {}): BalancesReport => ({
   anchor: { asOfDate: '2026-10-07', balanceCents: 12_300 },
   latestStatus: 'matched',
   held: { from: '2026-07-10', to: '2026-10-07' },
+  heldBalances: { beforeCents: 10_000, lastCents: 12_300 },
   opening: { balanceCents: 10_000, beforeFirst: true },
   rows: [{ date: '2026-10-07', balanceCents: 12_300, changeCents: 2300, bankCents: 12_300 }],
   closing: { date: '2026-10-07', balanceCents: 12_300 },
@@ -184,6 +185,63 @@ describe('differencesSummary', () => {
     expect(
       differencesSummary(report({ checks: { count: 1, coversFrom: '2026-08-31', coversTo: '2026-10-07' }, differences: [{ asOfDate: '2026-10-07', since: '2026-08-31', differenceCents: 400 }] })),
     ).toBeNull()
+  })
+})
+
+describe('totalOf', () => {
+  const section = (accountName: string, over: Partial<BalancesReport>) => ({ accountId: 1, accountName, accountNumber: '', cutoverDate: null, report: report({ from: '2026-10-01', to: '2026-12-31', ...over }) })
+  const row = (date: string, balanceCents: number) => ({ date, balanceCents, changeCents: 0, bankCents: null })
+  const cheque = section('Cheque', {
+    held: { from: '2026-01-01', to: '2027-01-01' },
+    heldBalances: { beforeCents: 0, lastCents: 900 },
+    opening: { balanceCents: 40_000, beforeFirst: false },
+    rows: [row('2026-10-31', 38_000), row('2026-11-30', 2000), row('2026-12-31', 1000)],
+  })
+  const savings = section('Savings', {
+    held: { from: '2026-01-01', to: '2027-01-01' },
+    heldBalances: { beforeCents: 0, lastCents: 41_500 },
+    opening: { balanceCents: 5000, beforeFirst: false },
+    rows: [row('2026-10-31', 5000), row('2026-11-30', 41_500), row('2026-12-31', 41_500)],
+  })
+
+  it('adds the Accounts together, so a transfer between two of them leaves the total as it was', () => {
+    // 36,000 of November's change left one Account for the other; the other 500 is new money.
+    expect(totalOf([cheque, savings])).toEqual({
+      rows: [
+        { date: '2026-10-31', balanceCents: 43_000, changeCents: -2000 },
+        { date: '2026-11-30', balanceCents: 43_500, changeCents: 500 },
+        { date: '2026-12-31', balanceCents: 42_500, changeCents: -1000 },
+      ],
+      notes: [],
+    })
+  })
+
+  it('carries an Account that stops early at its last balance, and says so, even when it stops before the dates', () => {
+    const early = section('Savings', { ...savings.report, held: { from: '2026-01-01', to: '2026-11-20' }, rows: [row('2026-10-31', 5000), row('2026-11-20', 41_500)] })
+    expect(totalOf([cheque, early])).toEqual({ rows: totalOf([cheque, savings])!.rows, notes: ['Savings has no dates held after Fri 20 Nov 2026, so from then on it counts at its balance on that date.'] })
+
+    const before = section('Savings', { held: { from: '2026-01-01', to: '2026-09-10' }, heldBalances: { beforeCents: 0, lastCents: 5000 }, opening: null, rows: [] })
+    expect(totalOf([cheque, before])!.rows.map((r) => [r.balanceCents, r.changeCents])).toEqual([[43_000, -2000], [7000, -36_000], [6000, -1000]])
+  })
+
+  it('counts an Account at the balance its Transactions begin from before the first date it holds, and says it is an estimate', () => {
+    const late = section('Card', { held: { from: '2026-11-09', to: '2027-01-01' }, heldBalances: { beforeCents: 300, lastCents: 700 }, opening: { balanceCents: 300, beforeFirst: true }, rows: [row('2026-11-30', 600), row('2026-12-31', 700)] })
+    const total = totalOf([cheque, late])!
+    expect(total.rows.map((r) => r.balanceCents)).toEqual([38_300, 2600, 1700])
+    expect(total.notes).toEqual([expect.stringContaining('Card has no dates held before Mon 9 Nov 2026')])
+    expect(total.notes[0]).toContain('estimate')
+  })
+
+  it('names an Account with no balances and leaves it out', () => {
+    const none = section('Old', { held: null, heldBalances: null, opening: null, rows: [] })
+    expect(totalOf([cheque, none])).toEqual({ rows: totalOf([cheque])!.rows, notes: ['Old is not in this total, because no balances can be worked out for it.'] })
+    expect(totalOf([none])).toBeNull()
+  })
+
+  it('ends on the last date any Account holds, and is nothing when none holds any of the dates', () => {
+    const short = section('Cheque', { held: { from: '2026-01-01', to: '2026-10-07' }, rows: [row('2026-10-07', 12_300)] })
+    expect(totalOf([short])!.rows.map((r) => r.date)).toEqual(['2026-10-07'])
+    expect(totalOf([section('Cheque', { held: { from: '2026-01-01', to: '2026-09-10' }, opening: null, rows: [] })])).toBeNull()
   })
 })
 
