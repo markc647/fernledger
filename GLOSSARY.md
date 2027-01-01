@@ -195,7 +195,7 @@ The two pictures that draw trends: net worth over time, which is the Net worth p
 _Avoid_: Graphs, analytics
 
 **Net worth**:
-The money in the tracked Accounts added up at the end of each month, worked out from each Account's balance history. Only the money in those Accounts: a loan to or from someone whose account isn't tracked shows as a fall or a rise, and assets or investments entered by hand are not part of it (README, What it doesn't do). Months before an Account's first Transaction are an estimate. The Net worth page draws it; the Balances over time Report lists each Account's own.
+The money in the tracked Accounts added up at the end of each month, worked out from each Account's balance history. Only the money in those Accounts: a loan to or from someone whose account isn't tracked shows as a fall or a rise, and assets or investments entered by hand are not part of it (README, What it doesn't do). Months before an Account's first Transaction are an estimate. The Net worth page draws it; the Balances over time Report of all Accounts has the same total, above each Account's own.
 _Avoid_: Total balance, wealth
 
 ## Configuration

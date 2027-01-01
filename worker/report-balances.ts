@@ -89,6 +89,11 @@ export type BalancesReport = {
   latestStatus: BalanceStatus | null
   /** The first and last dates balances can be worked out for (a Transaction's date, or the date of the bank balance); null when there is no anchor. Nothing is claimed outside them. */
   held: { from: string; to: string } | null
+  /**
+   * The balance before the first date held and the balance on the last one, whatever dates were asked for: what the Account counts for, outside
+   * the dates held, in the total of all Accounts (src/lib/report-balances.ts), as in net worth (net-worth.ts). Null when `held` is.
+   */
+  heldBalances: { beforeCents: number; lastCents: number } | null
   /** The balance when the dates begin, or null when none of them is held. `beforeFirst`: it is the balance before the first date held, because the dates begin on or before it. */
   opening: { balanceCents: number; beforeFirst: boolean } | null
   /** A row for each month the dates and the dates held share, oldest first. */
@@ -132,12 +137,13 @@ export function balancesReport(
   const nothing = { opening: null, rows: [], closing: null, changeCents: null }
   const first = data.history.find((row) => row.kind === 'first')
   const last = data.history.find((row) => row.kind === 'last')
-  if (!first || !last) return { ...common, held: null, ...nothing }
+  if (!first || !last) return { ...common, held: null, heldBalances: null, ...nothing }
 
   const held = { from: first.date, to: last.date }
+  const heldBalances = { beforeCents: first.balanceCents, lastCents: last.balanceCents }
   const start = from > held.from ? from : held.from
   const end = to < held.to ? to : held.to
-  if (start > end) return { ...common, held, ...nothing }
+  if (start > end) return { ...common, held, heldBalances, ...nothing }
 
   // `first.balanceCents` is the balance before the first date held. Past it, `from` has a date before it in the history.
   const before = data.history.find((row) => row.kind === 'before')
@@ -156,7 +162,7 @@ export function balancesReport(
     previous = balanceCents
     month = nextMonth(month)
   }
-  return { ...common, held, opening, rows, closing: { date: end, balanceCents: previous }, changeCents: previous - opening.balanceCents }
+  return { ...common, held, heldBalances, opening, rows, closing: { date: end, balanceCents: previous }, changeCents: previous - opening.balanceCents }
 }
 
 /** Reads the Report for one Account in one D1 batch (seven statements; ADR 0004 allows 50). Null when there is no such Account. */

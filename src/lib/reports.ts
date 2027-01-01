@@ -42,7 +42,7 @@ export const REPORTS = {
     to: '/reports/balances',
     choices: ['account', 'from', 'to'],
     name: 'Balances over time',
-    about: "Each Account's balance at the end of every month in the dates you choose, with the balance when they begin and when they end, and any Balance Check differences.",
+    about: "Each Account's balance at the end of every month in the dates you choose, with the balance when they begin and when they end, and any Balance Check differences. All Accounts together have a total for each month.",
     note: 'A Report has one balance for the end of each month, with the balance when your dates begin and when they end.',
   },
   budgetVsActual: {

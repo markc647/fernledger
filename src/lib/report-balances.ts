@@ -1,10 +1,12 @@
 import type { BalanceDifference, BalancesReport, MonthBalance } from '@/generated/api/report-balances'
 import { balanceDiffersMessage, differenceDirection, noBalanceReason } from './balance-check'
+import { addMonths } from './budgets'
+import { lastDay } from './date-range'
 import { formatBalance, formatDate } from './format'
 
 // The balances-over-time Report's data and words, put together in the browser from the API (worker/report-balances.ts, one
-// request for each Account). Every number comes from the API and none is worked out again here, not even the change between the
-// opening and the closing balance; this file only chooses what to say.
+// request for each Account). Every number of an Account comes from the API and none is worked out again here, not even the change
+// between the opening and the closing balance; this file chooses what to say, and adds the Accounts together (`totalOf`).
 
 export type { BalanceDifference, BalancesReport, MonthBalance }
 
@@ -37,6 +39,49 @@ export function loadBalances({
       report: await fetchReport({ accountId: id, from, to }),
     })),
   )
+}
+
+/** The Accounts added together at the end of `date`, and what that changed by since the row before. */
+export type TotalRow = { date: string; balanceCents: number; changeCents: number }
+
+/**
+ * The Accounts added together at the end of each month, from the first month any of them holds to the last date any does, within the
+ * dates asked for. Each balance is the API's. Outside the dates it holds an Account counts as it does in net worth
+ * (worker/net-worth.ts), so the two agree: before them at the balance its Transactions begin from, after them at its last balance.
+ * `notes` names each Account that applies to, and each one left out. Null when no Account holds any of the dates.
+ */
+export function totalOf(sections: AccountBalances[]): { rows: TotalRow[]; notes: string[] } | null {
+  const counted = sections.flatMap(({ accountName, report: { held, heldBalances, opening, rows } }) =>
+    held && heldBalances ? [{ accountName, held, heldBalances, opening, months: new Map(rows.map((row) => [row.date.slice(0, 7), row.balanceCents])) }] : [],
+  )
+  if (counted.length === 0) return null
+  const { from, to } = sections[0]!.report
+  const firstHeld = counted.map(({ held }) => held.from).reduce((a, b) => (a < b ? a : b))
+  const lastHeld = counted.map(({ held }) => held.to).reduce((a, b) => (a > b ? a : b))
+  const start = from > firstHeld ? from : firstHeld
+  const end = to < lastHeld ? to : lastHeld
+  if (start > end) return null
+
+  const outside = ({ held, heldBalances }: (typeof counted)[number], date: string) => (date < held.from ? heldBalances.beforeCents : heldBalances.lastCents)
+  const rows: TotalRow[] = []
+  let previous = counted.reduce((sum, account) => sum + (account.opening?.balanceCents ?? outside(account, start)), 0)
+  for (let month = start.slice(0, 7); month <= end.slice(0, 7); month = addMonths(month, 1)) {
+    const monthEnd = `${month}-${lastDay(month)}`
+    const date = monthEnd < end ? monthEnd : end
+    const balanceCents = counted.reduce((sum, account) => sum + (account.months.get(month) ?? outside(account, date)), 0)
+    rows.push({ date, balanceCents, changeCents: balanceCents - previous })
+    previous = balanceCents
+  }
+
+  const notes = sections.flatMap(({ accountName, report: { held } }) => {
+    if (held === null) return [`${accountName} is not in this total, because no balances can be worked out for it.`]
+    const about: string[] = []
+    if (held.from > rows[0]!.date)
+      about.push(`${accountName} has no dates held before ${formatDate(held.from)}, so until then it counts at the balance it had when its Transactions begin. That is an estimate: money that moved into it by then may be counted twice.`)
+    if (held.to < end) about.push(`${accountName} has no dates held after ${formatDate(held.to)}, so from then on it counts at its balance on that date.`)
+    return about
+  })
+  return { rows, notes }
 }
 
 /** What an Account's section of the Report has to say, before any figures. */

@@ -249,6 +249,7 @@ test.describe('on screen', () => {
     await expect(lastRow).toContainText(money(balanceAfter(MONTHS_HELD - 1)))
     await expect(lastRow).toContainText('Bank balance') // the bank gave this one
     await expect(table.getByText('Bank balance')).toHaveCount(1)
+    await expect(report.getByRole('region', { name: 'All Accounts together' })).toHaveCount(0) // one Account has no total to add up
 
     // Every month's balance, in order, is what the history says it is.
     const balances = await table.locator('tbody tr td:nth-child(2)').allTextContents()
@@ -361,7 +362,7 @@ test.describe('on screen', () => {
     await expect(account.locator('dl')).toHaveCount(0)
   })
 
-  test('lists every Account on its own when none is chosen', async ({ page, context, baseURL }, testInfo) => {
+  test('lists the total of all Accounts, then every Account on its own, when none is chosen', async ({ page, context, baseURL }, testInfo) => {
     const { start, end, savings, cheque, nothing } = dataFor(testInfo.project.name)
     await seed(context, baseURL!, testInfo.project.name)
     await signInAs(context, 'admin')
@@ -373,6 +374,15 @@ test.describe('on screen', () => {
       await expect(report.getByRole('heading', { level: 2, name: `${account.name} (${account.number})` })).toBeVisible()
       await expect(report.locator('header')).toContainText(`${account.name} (${account.number})`) // each Account with its bank number
     }
+    // The total comes first, a row for each month, and agrees with the Net worth page's. It says which Account it leaves out.
+    const together = report.getByRole('region', { name: 'All Accounts together' })
+    await expect(report.getByRole('heading', { level: 2 }).first()).toHaveText('All Accounts together')
+    await expect(together).toContainText(`${nothing.name} is not in this total, because no balances can be worked out for it.`)
+    const total = together.getByRole('table', { name: 'Total of all Accounts' })
+    await expect(total.getByRole('columnheader')).toHaveText(['Date', 'Total', 'Change'])
+    const worth = (await (await context.request.get('/api/charts/net-worth?range=all')).json()) as { points: { date: string; cents: number }[] }
+    const june = worth.points.find((point) => point.date === `${end}-06-30`)!
+    await expect(total.locator('tbody tr').filter({ hasText: dateText(june.date) })).toContainText(money(june.cents))
     await expect(page).toHaveTitle(`Fernledger – Balances over time – All Accounts – ${dateText(`${start}-01-01`)} to ${dateText(`${end}-12-31`)}`)
   })
 
