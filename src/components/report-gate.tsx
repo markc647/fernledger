@@ -54,9 +54,9 @@ const ReportPrintContext = createContext<ReportPrint>({ printable: false, setPri
 export const useReportPrint = () => useContext(ReportPrintContext)
 
 /** "Print or save as PDF". How to use the print window is said once, in the page's help sheet. */
-export function PrintReportButton({ variant }: { variant: 'default' | 'outline' }) {
+export function PrintReportButton({ variant, disabled }: { variant: 'default' | 'outline'; disabled?: boolean }) {
   return (
-    <Button type="button" size="touch" variant={variant} onClick={() => window.print()}>
+    <Button type="button" size="touch" variant={variant} disabled={disabled} onClick={() => window.print()}>
       Print or save as PDF
     </Button>
   )

@@ -431,7 +431,7 @@ test('the Net worth page lets the reader choose how far back net worth goes, bef
   await expect(region).toHaveAttribute('aria-busy', 'false') // nothing is asked for until the button is pressed
   await expect(live).toHaveText('')
   await expect(region.getByLabel('Range', { exact: true })).toHaveValue('24-months')
-  await expect(region.getByRole('option')).toHaveText(['Last 24 months', 'Last 5 years', 'All history'])
+  await expect(region.getByRole('option')).toHaveText(['Last 12 months', 'Last 24 months', 'Last 5 years', 'All history'])
   // The range is chosen beside the button, before anything is asked: choosing first costs one read, for the range that was chosen, and not one for another range first.
   await region.getByLabel('Range', { exact: true }).selectOption('5-years')
   await expect(live).toHaveText('')
@@ -448,11 +448,14 @@ test('the Net worth page lets the reader choose how far back net worth goes, bef
 
   await region.getByLabel('Range', { exact: true }).selectOption('all')
   await expect(live).toHaveText('Updating net worth…') // said in the region that was already there
+  const print = region.getByRole('button', { name: 'Print or save as PDF' })
+  await expect(print).toBeDisabled() // the figures on the screen are the old range's
   await expect(region.locator('p:not([role="status"])', { hasText: 'Updating…' })).toBeVisible() // the old range stays on the screen, marked as old
   await expect(region).toHaveAttribute('aria-busy', 'true')
   await net.release()
   await expect(live).toHaveText('Net worth has loaded.')
   await expect(region.locator('p:not([role="status"])', { hasText: 'Updating…' })).toHaveCount(0)
+  await expect(print).toBeEnabled()
   await expect(region).toHaveAttribute('aria-busy', 'false')
   expect(await element.evaluate((el) => el.isConnected)).toBe(true)
   // The one element went from empty to loading to loaded, and on to updating and loaded again.
@@ -473,6 +476,34 @@ test('net worth\'s figures open from the keyboard, and the control is a touch ta
   await expectTableLook(netWorth(page).getByRole('table'), { inCard: true })
   await page.keyboard.press('Enter')
   await expect(netWorth(page).getByRole('table')).toBeHidden()
+})
+
+test('net worth for the last 12 months can be printed from a button, which is there once the chart is', async ({ page, context }) => {
+  await page.addInitScript(() => {
+    window.print = () => void (document.documentElement.dataset.printed = 'yes')
+  })
+  await signInAs(context, 'member')
+  await stubNetWorth(page, { ...NET_WORTH, range: '12-months' })
+  await page.setViewportSize({ width: 1568, height: 900 })
+  await page.goto(NET_WORTH_PATH)
+  const print = netWorth(page).getByRole('button', { name: 'Print or save as PDF' })
+  await netWorth(page).getByLabel('Range', { exact: true }).selectOption('12-months')
+  await expect(print).toHaveCount(0)
+  const asked = page.waitForRequest(/\/api\/charts\/net-worth\?range=12-months$/)
+  await showNetWorth(page)
+  await asked
+  expect((await print.boundingBox())?.height).toBeGreaterThanOrEqual(await targetSize(page))
+  await print.click()
+  await expect(page.locator('html')).toHaveAttribute('data-printed', 'yes')
+
+  const pages = await readPdf(await page.pdf({ format: 'A4', margin: { left: '20mm', right: '20mm' } }))
+  const text = pages.map(textOf).join(' ')
+  // The picture was drawn wider than the paper, so it is scaled to fit: its words come out smaller than the table's, where an unscaled one runs off the page.
+  const words = pages.flatMap((p) => p.text)
+  const sizeOf = (word: string) => words.find((t) => t.str.includes(word))?.size
+  expect(sizeOf('Aug 2026')).toBeLessThan(sizeOf('Last 12 months')!)
+  expect(text).toContain('Last 12 months') // written out, in place of the controls
+  expect(text).not.toContain('Print or save as PDF')
 })
 
 test('net worth\'s figures are in the printout, though the disclosure is closed on the screen', async ({ page, context }) => {

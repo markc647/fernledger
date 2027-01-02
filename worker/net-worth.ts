@@ -16,8 +16,8 @@ import { REPORT_HISTORY, type HistoryRow } from './report-balances'
 // for each Account's history, so 1 + N of the 50 D1 queries (2 more for a Member: member-read-limit.ts); more than MAX_NET_WORTH_ACCOUNTS Accounts are refused, with a flag the page words, rather
 // than a total of only some of them.
 
-/** The ranges a request can ask for, each ending with this month: the last 24 months, the last 5 years, or every month there is. */
-export const NET_WORTH_RANGES = ['24-months', '5-years', 'all'] as const
+/** The ranges a request can ask for, each ending with this month: the last 12 months, the last 24, the last 5 years, or every month there is. */
+export const NET_WORTH_RANGES = ['12-months', '24-months', '5-years', 'all'] as const
 export type NetWorthRange = (typeof NET_WORTH_RANGES)[number]
 
 /**
@@ -39,6 +39,8 @@ export const EVERY_DATE = { from: '0000-01-01', to: '9999-12-31' }
 export function rangeStart(range: NetWorthRange, now: Date): string {
   const month = nzMonth(now)
   switch (range) {
+    case '12-months':
+      return monthStart(monthsBefore(month, 11))
     case '24-months':
       return monthStart(monthsBefore(month, 23))
     case '5-years':

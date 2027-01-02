@@ -141,7 +141,8 @@ describe('rangeStart', () => {
   // NZ is UTC+13 in summer (clocks forward on 27 Sept 2026), so 1 October begins at 11:00 UTC on 30 September.
   const now = new Date('2026-10-10T03:00:00Z')
 
-  it('begins the last 24 months 23 months before this one, and the last 5 years 59', () => {
+  it('begins the last 12 months 11 months before this one, the last 24 months 23, and the last 5 years 59', () => {
+    expect(rangeStart('12-months', now)).toBe('2025-11-01')
     expect(rangeStart('24-months', now)).toBe('2024-11-01')
     expect(rangeStart('5-years', now)).toBe('2021-11-01')
   })
@@ -168,10 +169,10 @@ describe('the query string', () => {
 
   it('takes a range, or none', () => {
     expect(check({})).toBe('ok')
-    for (const range of ['24-months', '5-years', 'all']) expect(check({ range })).toBe('ok')
+    for (const range of ['12-months', '24-months', '5-years', 'all']) expect(check({ range })).toBe('ok')
   })
 
-  it.each(['', '12-months', 'ALL', 'all,5-years'])('refuses the range %j and names it', (range) => {
+  it.each(['', '6-months', 'ALL', 'all,5-years'])('refuses the range %j and names it', (range) => {
     expect(check({ range })).toBe('range')
   })
 })
