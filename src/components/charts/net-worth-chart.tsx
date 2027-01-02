@@ -4,6 +4,7 @@ import { CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts'
 import { Amount } from '@/components/amount'
 import { LiveStatus } from '@/components/live-status'
 import { ResponsiveTable } from '@/components/responsive-table'
+import { PrintReportButton } from '@/components/report-gate'
 import { DashboardCard } from '@/components/summary/dashboard-card'
 import { Button } from '@/components/ui/button'
 import { ChartContainer, ChartFigure, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
@@ -37,7 +38,8 @@ const LOADED = 'Net worth has loaded.'
  * Net worth over time, the card of the Net worth page (a page of the Reports group in the sidebar): the money in the Accounts added up at the end of each month (worker/net-worth.ts).
  * The line is a picture of the figures under "Show the figures", which a screen reader and a printout use. The figures come from the Worker as they are shown. The card does not ask
  * the Worker until the reader presses "Show net worth", because working it out reads every Transaction of every Account (ADR 0004), so opening the page costs nothing. The range
- * (the last 24 months, 5 years or all history) is chosen beside the button, before or after, and reads exactly as much whichever it is.
+ * (the last 12 or 24 months, 5 years or all history) is chosen beside the button, before or after, and reads exactly as much whichever it is.
+ * Once the chart is drawn, "Print or save as PDF" is beside the range. On paper the range is written out in place of the controls.
  */
 export function NetWorthChart() {
   const id = useId()
@@ -59,7 +61,7 @@ export function NetWorthChart() {
       <LiveStatus message={message} />
       {!requested && <p className="mb-3">Net worth is not drawn until you ask for it, because working it out reads every Transaction of every Account.</p>}
       {/* The range is chosen before net worth is drawn as well as after, because every range reads the same (so choosing first costs one read, not two): the choice sits beside the button. */}
-      <div className="mb-3 flex flex-wrap items-end gap-x-4 gap-y-3">
+      <div className="mb-3 flex flex-wrap items-end gap-x-4 gap-y-3 print:hidden">
         <div className="max-w-xs min-w-0 flex-[1_1_10rem]">
           <label htmlFor={`${id}-range`} className="block font-medium">
             Range
@@ -77,6 +79,7 @@ export function NetWorthChart() {
             Show net worth
           </Button>
         )}
+        {data && data.points.length > 0 && !error && <PrintReportButton variant="outline" disabled={isPlaceholderData} />}
       </div>
       {!requested ? null : error ? (
         <p role="alert">Fernledger couldn't load net worth. Reload the page to try again.</p>
@@ -91,6 +94,7 @@ export function NetWorthChart() {
         </>
       ) : (
         <>
+          <p className="mb-2 hidden font-medium print:block">{NET_WORTH_RANGE_LABELS[data.range]}</p>
           {isPlaceholderData && <p className="mb-2 font-medium">Updating…</p>}
           <div className={isPlaceholderData ? 'opacity-60' : undefined}>
             <ChartFigure label={netWorthSummary(data.points)}>

@@ -9,8 +9,9 @@ import { formatBalance, formatDate, formatMonth } from './format'
 
 export type { NetWorthRange, SpendingCategory }
 
-/** The ranges of months net worth can be drawn for, in the order they are offered. The first is the one drawn first. */
+/** The ranges of months net worth can be drawn for, in the order they are offered. */
 export const NET_WORTH_RANGE_LABELS: Record<NetWorthRange, string> = {
+  '12-months': 'Last 12 months',
   '24-months': 'Last 24 months',
   '5-years': 'Last 5 years',
   all: 'All history',

@@ -290,7 +290,7 @@ describe('net worth over time', () => {
     })
 
     it('refuses a range it does not know and names only the field', async () => {
-      for (const range of ['12-months', 'ALL', '']) {
+      for (const range of ['6-months', 'ALL', '']) {
         const res = await call(`/api/charts/net-worth?range=${range}`)
         expect(res.status, range).toBe(400)
         expect(await res.json(), range).toEqual({ error: 'Invalid request', field: 'range' })

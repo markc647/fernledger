@@ -356,6 +356,22 @@
   }
 }
 
+/* A chart's picture keeps the size it was drawn at on the screen, which is wider or narrower than the paper, so in print it is scaled
+   to the page: every box Recharts gives a fixed size follows the SVG, which keeps its shape by its viewBox. The tooltip is for a pointer. */
+@media print {
+  [data-slot="chart"],
+  .recharts-responsive-container,
+  .recharts-responsive-container > div,
+  .recharts-wrapper,
+  .recharts-wrapper > .recharts-surface {
+    width: 100% !important;
+    height: auto !important;
+  }
+  .recharts-tooltip-wrapper {
+    display: none;
+  }
+}
+
 /* Reports (src/components/report-frame.tsx; README: Reports). A Report is a named page, so these margins and the number in
    them are the Report's alone: How to sign in keeps the browser's own margins.
    Everything a reader needs to identify a page (what it is, which Account and dates, when it was generated) is in the page
