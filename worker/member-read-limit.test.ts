@@ -590,6 +590,7 @@ describe('the Members\' daily limit', () => {
     const read = await reads()
     const row = async () => env.DB.prepare('SELECT rows_read, held, held_count FROM member_read_usage WHERE member_key = ?').bind(await memberKey(today(), EMAIL.member)).first()
     vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(`${today()}T12:00:00Z`)) // noon, so moving the clock on stays in the same UTC day
     try {
       const late = heldBack()
       const first = fetchWith(late.db, DEAR, 'member')
@@ -616,6 +617,7 @@ describe('the Members\' daily limit', () => {
     const key = await memberKey(today(), EMAIL.member)
     const row = () => env.DB.prepare('SELECT held, held_count FROM member_read_usage WHERE member_key = ?').bind(key).first()
     vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(`${today()}T12:00:00Z`)) // noon, so moving the clock on stays in the same UTC day
     try {
       const began = Date.now()
       // One hold whose request never settled, reserved 50 seconds ago.
